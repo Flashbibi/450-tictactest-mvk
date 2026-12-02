@@ -128,3 +128,157 @@ Aus dem **Artefakt** kommt kein Unterschied. Das Frontend-ZIP enthält zwar das 
 - Namen und Tags aller Ressourcen enthalten die Umgebung, zum Beispiel `Environment = prod`.
 - Nach prod deployt nur die Pipeline, und nur nach einer Freigabe von Hand. Für eine Abnahme muss niemand prod öffnen.
 - Getestet und abgenommen wird nur auf staging. Auf prod wird nach einem Deployment nur geprüft, ob die richtige Version läuft (`/version.txt`).
+
+## Szenarien
+
+In den Tabellen steht, welche Version wo läuft. ◆ ist ein Entscheidungspunkt.
+
+### A: Normale Promotion
+
+| Schritt | `main` | dev | staging | prod |
+|---|---|---|---|---|
+| Ausgangslage | v1.2.0 + 3 Commits | lokal | v1.2.0 | v1.2.0 |
+| Tag `v1.3.0` auf main, Release | v1.3.0 | lokal | v1.3.0, automatisch | v1.2.0 |
+| ◆ Abnahme bestanden, ◆ Freigabe | v1.3.0 | lokal | v1.3.0 | v1.3.0 |
+
+- **Artefakt:** das JAR und das Frontend-ZIP aus dem GitHub-Release v1.3.0. Für prod wird nichts neu gebaut. Ein neuer Build wäre ein anderes Artefakt, zum Beispiel mit einer anderen Version einer Abhängigkeit, und damit ungetestet.
+- **Auslöser:** Ein Push startet nur Build und Tests. Der Tag `v*` startet den Release und das Deployment nach staging. Nach prod geht es nur per Knopf mit Freigabe.
+- **Entscheidungspunkte:** Checks im PR, Starttest und Versionsprüfung beim Deployment, Abnahme auf staging, Freigabe für prod. Alle stehen im Promotion-Ablauf unten.
+
+### B: Abgelehnter Release
+
+| Schritt | `main` | dev | staging | prod |
+|---|---|---|---|---|
+| Ausgangslage | v1.2.0 | lokal | v1.2.0 | v1.2.0 |
+| Release v1.3.0, nur Backend | v1.3.0 | lokal | Backend 1.3.0, Frontend 1.2.0 | v1.2.0 |
+| ◆ Abnahme: abgelehnt | v1.3.0 + Korrektur | lokal | v1.3.0, abgelehnt | v1.2.0 |
+| Release v1.4.0: Korrektur und neues Frontend | v1.4.0 | lokal | v1.4.0 | v1.2.0 |
+| ◆ Abnahme bestanden, ◆ Freigabe | v1.4.0 | lokal | v1.4.0 | v1.4.0 |
+
+- **Nach prod müssen beide Teile.** prod hat noch 1.2.0. Seither haben sich das Backend (1.3.0 und Korrektur) und das Frontend (1.4.0) geändert. v1.3.0 kommt nie nach prod.
+- **Der Vergleich mit dem vorherigen Tag stimmt nicht mehr.** `scripts/changes.sh` vergleicht v1.4.0 mit v1.3.0 und meldet „nur Frontend“. prod bekäme das neue Frontend mit dem Backend 1.2.0. Künftig vergleichen wir mit der Version, die **in der Zielumgebung läuft**: Frontend und Backend je mit ihrer eigenen `version.txt`.
+
+### C: Hotfix
+
+prod hat v1.2.0 und einen dringenden Fehler. Auf staging ist v1.3.0 in der Abnahme, auf `main` liegen unfertige Commits für v1.4.0.
+
+| Schritt | `main` | dev | staging | prod |
+|---|---|---|---|---|
+| Ausgangslage | v1.3.0 + Commits für v1.4.0 | lokal | v1.3.0, in Abnahme | v1.2.0, Fehler gemeldet |
+| Branch `hotfix/1.2.1` von `v1.2.0`, Fix, Tag `v1.2.1` | unverändert | `hotfix/1.2.1` | v1.2.1, automatisch | v1.2.0 |
+| ◆ Abnahme, ◆ Freigabe | unverändert | | v1.2.1 | **v1.2.1** |
+| Branch `hotfix/1.3.1` von `v1.3.0`, `hotfix/1.2.1` hineingemergt, Tag `v1.3.1` | unverändert | `hotfix/1.3.1` | v1.3.1, Abnahme beginnt neu | v1.2.1 |
+| `hotfix/1.3.1` per PR in main gemergt | v1.3.1 + Commits für v1.4.0 | lokal | v1.3.1 | v1.2.1 |
+| ◆ Abnahme, ◆ Freigabe | | lokal | v1.3.1 | v1.3.1 |
+
+```mermaid
+gitGraph
+  commit id: "1.2.0" tag: "v1.2.0"
+  branch hotfix/1.2.1
+  checkout main
+  commit id: "1.3.0" tag: "v1.3.0"
+  branch hotfix/1.3.1
+  checkout main
+  commit id: "unfertig für 1.4.0"
+  checkout hotfix/1.2.1
+  commit id: "Fix" tag: "v1.2.1"
+  checkout hotfix/1.3.1
+  merge hotfix/1.2.1 tag: "v1.3.1"
+  checkout main
+  merge hotfix/1.3.1
+  commit id: "weiter für 1.4.0"
+```
+
+1. **Ausgangsstand:** der Tag in prod, `v1.2.0`. Ein Fix auf main mit neuem Release brächte v1.3.0 und die unfertigen Commits für v1.4.0 ungeprüft nach prod.
+2. **Version:** v1.2.1, ein Patch nach SemVer. Der Tag kommt auf den Fix im Branch `hotfix/1.2.1`, nicht auf main.
+3. **Wo testen:**
+
+   | Möglichkeit | Vorteil | Nachteil |
+   |---|---|---|
+   | **staging kurz mit v1.2.1 belegen (gewählt)** | wie prod gebaut, nichts aufzubauen, passiert beim Tag automatisch | die Abnahme von v1.3.0 wird unterbrochen |
+   | zweites staging nur für den Hotfix (`tofu apply` mit `environment = hotfix`) | die Abnahme von v1.3.0 läuft weiter | dauert Minuten, kostet, noch ein State und noch Variables |
+   | nur lokal | am schnellsten | prüft weder das Release-Artefakt noch ein System wie prod |
+
+   Danach bekommt staging v1.3.1, also v1.3.0 mit dem Fix, und die Abnahme beginnt neu.
+4. **Zurück nach main:** `hotfix/1.3.1` enthält `hotfix/1.2.1` und kommt per PR in main. Konflikte gibt es bei der Version in `build.gradle` und im CHANGELOG, die löst man von Hand. Vergisst man den Merge, bringt die nächste Promotion von main den Fehler zurück nach prod.
+5. **v1.3.0 ohne Fix nach prod?** Nein, der Fehler käme zurück. Darum v1.3.1: Branch von `v1.3.0`, `hotfix/1.2.1` hineinmergen, neuer Tag. Wir mergen statt cherry-picken. So ist v1.2.1 ein Vorfahre von v1.3.1, und die Pipeline kann vor jeder Promotion prüfen, dass nichts aus prod fehlt: `git merge-base --is-ancestor v1.2.1 v1.3.1`.
+6. **Was heute davon ausgeht, dass jeder Tag auf main liegt** (Vermutungen, wir prüfen sie in Auftrag 324-3):
+   - `scripts/changes.sh` vergleicht mit dem vorherigen Tag in der Historie. Für v1.2.1 ist das v1.2.0, auf staging läuft aber v1.3.0. staging bekäme nur das Backend 1.2.1 und behielte das Frontend 1.3.0.
+   - `gh release create` macht v1.2.1 vielleicht zum „Latest“ Release, obwohl v1.3.0 neuer ist.
+   - Der CHANGELOG auf main kennt 1.2.1 erst nach dem Merge, und `build.gradle` hat auf main schon eine höhere Version.
+   - `RELEASE.md` beschreibt nur Releases von main.
+
+**Vorgehen verglichen:**
+
+| Vorgehen | so geht es | für uns |
+|---|---|---|
+| Fix forward, trunk-based | Fix auf main, nächster Release von main | nein, main hat unfertige Commits |
+| **Hotfix-Branch** (aus GitFlow) | Branch vom Tag in prod, Fix und Tag dort, danach in main mergen | **gewählt:** ein kurzlebiger Branch, sonst bleibt alles wie heute |
+| Release-Branches | ein dauerhafter Branch pro Version, Fixes per cherry-pick | nein, zu viele Branches für ein kleines Projekt |
+| GitFlow komplett | `develop`, `release/*`, `hotfix/*`, `main` nur für Releases | nein, zu viel Ablauf für ein kleines Projekt |
+
+### D: Rollback oder Hotfix?
+
+| Schritt | `main` | dev | staging | prod |
+|---|---|---|---|---|
+| Ausgangslage | v1.4.0 | lokal | v1.4.0 | v1.4.0, Fehler |
+| Rollback | v1.4.0 | lokal | v1.4.0, bleibt zur Analyse | v1.3.1 |
+| Release v1.4.1 mit dem Fix | v1.4.1 | lokal | v1.4.1 | v1.3.1 |
+| ◆ Abnahme, ◆ Freigabe | v1.4.1 | lokal | v1.4.1 | v1.4.1 |
+
+- **Rollback genügt,** wenn der Fehler mit 1.4.0 kam und die Version davor ohne ihn lief. **Hotfix braucht es,** wenn der Fehler schon in 1.3.x steckt, wenn 1.4.0 etwas enthält, das nicht zurück darf (zum Beispiel einen Sicherheitsfix), oder wenn die Daten nicht mehr zur alten Version passen.
+- **Schneller** ist der Rollback: ein Knopf, 37 Sekunden, und das Artefakt lief schon auf prod. **Riskanter** ist der Hotfix: neuer Code unter Zeitdruck. Darum geht auch er über staging.
+- **Technisch:** `deploy.yml` von Hand starten, mit der Version, die vorher auf prod lief. Hier ist das v1.3.1, nicht v1.3.0, sonst fehlt der Fix aus Szenario C. Das Artefakt kommt aus dem GitHub-Release. Die Änderungserkennung vergleicht mit dem, was auf prod läuft (1.4.0), und deployt nur die geänderten Teile. Der vorherige Tag wäre hier falsch: Vor v1.3.1 liegt v1.3.0.
+- **Mit Spielständen und neuem Datenformat in 1.4.0:** 1.3.1 kann die Daten nicht lesen, die 1.4.0 geschrieben hat. Ein Rollback machte sie kaputt. Darum ändert man ein Datenformat nur abwärtskompatibel (zuerst nur ergänzen, Altes erst später entfernen), macht vor jedem Deployment nach prod ein Backup und wählt im Zweifel den Hotfix.
+
+## Unser Ablauf
+
+### Promotion
+
+```mermaid
+flowchart TD
+  A["dev: entwickeln im DevContainer"] -->|Pull Request| B{"build, coverage-gate"}
+  B -->|"Merge in main, Tag v*"| C["Release: JAR und Frontend-ZIP, einmal gebaut"]
+  C -->|automatisch| D{"Starttest"}
+  D --> E["staging: deployen"]
+  E --> F{"Versionsprüfung, Abnahme"}
+  F -->|Knopf| G{"Freigabe, Version in prod ist Vorfahre"}
+  G -->|dasselbe Artefakt| H["prod: deployen"]
+  H --> I{"Versionsprüfung"}
+  I -->|rot| J["Rollback"]
+```
+
+- Die Rauten sind die Entscheidungspunkte. Was dort geprüft wird und wer entscheidet, legt das Testkonzept fest ([`TESTKONZEPT.md`](../TESTKONZEPT.md), Auftrag 450-1).
+- Verglichen wird immer mit der Version, die in der Zielumgebung läuft, für Frontend und Backend je mit ihrer `version.txt`.
+
+### Branching und Tagging
+
+- Entwickelt wird auf Branches. Nach `main` kommt alles per PR, wie heute.
+- Ein normaler Release wird auf `main` getaggt: `vX.Y.Z` nach SemVer, wie in [`RELEASE.md`](../RELEASE.md).
+- Ein Hotfix entsteht auf `hotfix/<neue Version>`, abgezweigt vom Tag, den er korrigiert. Der Tag kommt auf diesen Branch.
+- Zurück nach main kommt ein Fix per Merge, nie per cherry-pick. So bleibt die Version in prod Vorfahre jeder neuen Version, und die Pipeline prüft das vor jeder Promotion.
+- Tags werden nie verschoben oder gelöscht.
+
+### Hotfix-Weg
+
+```mermaid
+flowchart TD
+  A["Fehlerbericht aus prod"] --> B["Version in prod lesen: /version.txt, z.B. 1.2.0"]
+  B --> C["Branch hotfix/1.2.1 von v1.2.0"]
+  C --> D["Fix und ein Test, der den Fehler zeigt"]
+  D --> E["Version und CHANGELOG auf 1.2.1, Tag v1.2.1"]
+  E -->|automatisch| F["staging: v1.2.1"]
+  F --> G{"Abnahme, Freigabe"}
+  G --> H["prod: v1.2.1"]
+  H --> K{"Neuerer Release auf staging?"}
+  K -->|ja| L["hotfix/1.3.1 von v1.3.0, hotfix/1.2.1 hineinmergen, Tag v1.3.1"]
+  K -->|nein| M["Hotfix-Branch per PR in main mergen"]
+  L --> M
+```
+
+### Rollback
+
+- **Wann:** Der Fehler kam mit dem neuen Release, und die Version davor lief ohne ihn. Sonst Hotfix.
+- **Wie:** `deploy.yml` von Hand starten, Umgebung prod, mit der Version, die vorher auf prod lief. Das Artefakt kommt aus dem GitHub-Release. Die Pipeline deployt die geänderten Teile und prüft `/version.txt`.
+- **Wohin:** nur prod. staging behält die fehlerhafte Version, damit man den Fehler dort untersuchen kann.
+- **Danach:** der Fix über den normalen Weg oder den Hotfix-Weg. Die Prüfung auf den Vorfahren gilt für den Rollback nicht, er geht absichtlich zurück.
