@@ -2,7 +2,71 @@
 
 M324, Auftrag 324-1 · Stand: 02.12.2026
 
-Heute gibt es den DevContainer und eine Umgebung in AWS (Web-App-Auftrag 2). In Auftrag 324-2 wird die bestehende AWS-Umgebung zu **staging**, und **prod** kommt neu dazu.
+Heute gibt es den DevContainer und eine Umgebung in AWS (Web-App-Auftrag 2). In Auftrag 324-2 wird die bestehende AWS-Umgebung zu **staging**, und **prod** kommt neu dazu. Der Ausblick am Ende von [`deployment.md`](deployment.md) hatte noch drei Umgebungen in AWS. Ab jetzt gilt dieses Konzept: dev ist der DevContainer.
+
+## Wozu mehrere Umgebungen?
+
+### Was gehört zu unserer AWS-Umgebung?
+
+| Bestandteil | bei uns |
+|---|---|
+| Infrastruktur | EC2-Instanz `t2.micro` mit Amazon Linux 2023, Elastic IP und Security Group. Darauf Corretto 25, ttyd, nginx und der Dienst `tictactest`. Frontend-Bucket als S3-Website, privater Artefakt-Bucket, das Instance Profile für S3 und SSM. Beschrieben in `infra/`, festgehalten im OpenTofu-State |
+| Konfiguration | `config.js` mit der Adresse der Web-Konsole. Die Werte in `infra/variables.tf` (Region, Instanztyp, `max_clients`, ttyd-Version). GitHub Variables (Bucket-Namen, Instanz-ID, URLs) und Secrets (Zugangsdaten der Lab-Session) |
+| Artefakt | `tictactest-<Version>.jar` im Artefakt-Bucket und der Inhalt von `tictactest-frontend-<Version>.zip` im Frontend-Bucket, beide aus dem GitHub-Release. `version.txt` zeigt, welche Version läuft |
+| Daten | keine Spieldaten, TicTacTest speichert nichts. Nur die Logs von ttyd und nginx auf der Instanz, sie gehen beim Abbau verloren |
+| Personen | Der Entwickler baut und betreibt sie (Learner Lab, Secrets, Variables). Die Pipeline deployt mit den Zugangsdaten aus den Secrets. Die Lehrperson schaut sie an, die Klasse spielt |
+
+### Was hätte eine zweite Umgebung verhindert?
+
+| Problem aus den Web-App-Aufträgen | mit staging verhindert? |
+|---|---|
+| 1.3.1 startet nicht, das Manifest ist kaputt | **ja.** Hier stoppte schon der Starttest das Deployment. Was der Starttest nicht findet, fiele auf staging bei der Abnahme auf |
+| Jede Änderung, zum Beispiel die Farben in 1.3.0, war ohne Abnahme sofort für alle live | **ja**, man schaut sie zuerst auf staging an |
+| Experiment 3 (`destroy`, `apply`): neue Adresse, 404 bis zum neuen Deployment | **ja**, Experimente macht man auf staging |
+| Experiment 2 (`max_clients`): Instanz ersetzt, rund 2 Minuten weg | **teilweise.** staging zeigt den Unterbruch vorher. Auf prod kommt er trotzdem, aber angekündigt |
+| Der erste `apply` scheitert an der Service Control Policy des Learner Labs | **nein**, staging und prod laufen im selben Lab mit denselben Regeln |
+| Die Instanz stoppt, wenn die Lab-Session endet (Experiment 1) | **nein**, das trifft jede Umgebung im Lab |
+| GitHub Actions gesperrt, Maven Central mit HTTP 429, abgelaufene Zugangsdaten | **nein**, das betrifft die Pipeline, nicht eine Umgebung |
+| Der Webfilter (FortiGuard) sperrt die Web-Konsole | **nein**, das liegt am Netz der Person, die spielt |
+
+### Warum genügt es nicht, lokal zu prüfen?
+
+- Lokal läuft der eigene Build, nicht das Release-Artefakt. Bei 1.3.1 liefen `./gradlew check` und `./gradlew run` ohne Fehler, denn sie brauchen das Manifest nicht. Erst `java -jar` mit dem JAR aus dem Release scheiterte.
+- Der DevContainer ist anders gebaut: Alpine und Zulu statt Amazon Linux und Corretto, `jwebserver` statt S3-Website, `localhost` statt Elastic IP.
+- Was es nur in AWS gibt, prüft man lokal gar nicht: die Security Group, die Rechte des Instance Profiles, die Regeln des Learner Labs, die Adresse in `config.js`.
+
+### Warum nicht direkt auf prod testen?
+
+- Ein Fehler trifft sofort alle Spielenden.
+- Tests verändern die Umgebung. Experiment 3 brachte eine neue Adresse und 4 Minuten 46 Sekunden ohne Spiel. Gäbe es Daten, landeten Testpartien in der echten Rangliste.
+- Ein Rollback hilft erst danach. Er dauert bei uns 37 Sekunden, und was Spielende bis dahin erlebt haben, macht er nicht rückgängig.
+
+### Wer arbeitet wo, und wer bemerkt einen Fehler?
+
+| | wer arbeitet dort | wer bemerkt einen Fehler |
+|---|---|---|
+| dev | der Entwickler | der Entwickler selbst und die Tests |
+| staging | Entwickler und Lehrperson bei der Abnahme, die Pipeline | die Pipeline (Starttest, Versionsprüfung) oder wer abnimmt, bevor Spielende etwas merken |
+| prod | die Spielenden, der Entwickler nur für Logs und Rollback | meist zuerst die Spielenden, denn es gibt keine Überwachung |
+
+### Was wird komplizierter?
+
+- **Doppelte Infrastruktur und Kosten:** zwei Instanzen, vier Buckets, zwei Elastic IPs, rund 4 USD im Monat mehr.
+- **Mehr Konfiguration, mehr Verwechslungen:** zwei States, zwei Sätze Variables, zwei `config.js`. Ein `tofu destroy` im falschen State trifft prod.
+- **Mehrere Versionen gleichzeitig:** staging und prod fahren verschiedene Versionen. Die Änderungserkennung vergleicht heute mit dem vorherigen Tag, das stimmt für prod nicht mehr. Ein Hotfix braucht einen eigenen Weg.
+- **Jede Änderung an der Infrastruktur zweimal:** zuerst auf staging, dann auf prod, sonst laufen die beiden auseinander.
+
+### Genügt manchmal eine Umgebung?
+
+Ja, wenn ein Fehler niemandem schadet und schnell behoben ist: ein Prototyp, eine Demo, ein Lernprojekt. So war es bei TicTacTest bis jetzt: keine echten Spielenden, keine Daten, ein Rollback in 37 Sekunden. Sobald echte Nutzende oder Daten dazukommen oder jemand anderes abnehmen muss, genügt eine nicht mehr.
+
+### Fürs Plenum: unsere drei wichtigsten Gründe
+
+1. **Fehler treffen zuerst staging**, nicht die Spielenden.
+2. **Abgenommen wird genau das Artefakt, das danach auf prod läuft**, auf einem System wie prod. Lokal prüft man einen anderen Build auf einem anderen System.
+3. **Experimente und Änderungen an der Infrastruktur** lassen sich ausprobieren, ohne dass prod ausfällt.
+
+**Was dadurch komplizierter wird:** Es laufen gleichzeitig verschiedene Versionen, und Pipeline, Änderungserkennung und Hotfixes müssen damit umgehen.
 
 ## Umgebungsmatrix
 
