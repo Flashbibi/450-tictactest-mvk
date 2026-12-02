@@ -27,6 +27,7 @@ Ins Terminal klicken, die Nummer eines freien Feldes (0 bis 8) tippen und Enter 
 | Web-Konsole, lokal im DevContainer | [`WEBKONSOLE.md`](WEBKONSOLE.md) |
 | Infrastruktur auf AWS | [`INFRASTRUKTUR.md`](INFRASTRUKTUR.md) |
 | Deployment: automatisch, von Hand, Secrets-Konzept | [`docs/deployment.md`](docs/deployment.md) |
+| Umgebungen dev, staging und prod | [`docs/environments.md`](docs/environments.md) |
 | DevContainer | [`DEVCONTAINER.md`](DEVCONTAINER.md), [`DEVCONTAINER-KONZEPT.md`](DEVCONTAINER-KONZEPT.md) |
 | Tests | [`TESTKONZEPT.md`](TESTKONZEPT.md), [`TESTDOKUMENTATION.md`](TESTDOKUMENTATION.md) |
 | Test Coverage | [`COVERAGE-DESIGN.md`](COVERAGE-DESIGN.md), [`COVERAGE-GATE.md`](COVERAGE-GATE.md) |
