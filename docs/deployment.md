@@ -1,10 +1,12 @@
 # Deployment
 
-M324 Webapp, Aufträge 2 und 3 · Stand: 25.11.2026
+M324 Webapp, Aufträge 2 und 3, ergänzt in Auftrag 324-2 · Stand: 09.12.2026
 
 OpenTofu stellt bereit, **wohin** deployt wird: Instanz, Dienst und Buckets (siehe [`INFRASTRUKTUR.md`](../INFRASTRUKTUR.md)). **Welche Version** läuft, bestimmt allein das Deployment. Ein neuer Release braucht deshalb weder `tofu apply` noch eine neue Instanz.
 
 Seit Auftrag 3 deployt eine Pipeline in GitHub Actions jeden Release automatisch, und zwar nur die Teile, die sich geändert haben. Jede veröffentlichte Version lässt sich ausserdem von Hand deployen. Die Schritte der Pipeline sind dieselben wie beim Deployment von Hand aus Auftrag 2, das am Ende dieser Datei steht.
+
+Seit Auftrag 324-2 gibt es zwei Umgebungen, staging und prod (siehe [`environments.md`](environments.md)). Die Pipeline deployt jeden Release nach staging. Nach prod geht es vorerst nur von Hand, automatisch erst mit der Promotion in Auftrag 324-3.
 
 - [Automatisch bei jedem Release](#automatisch-bei-jedem-release)
 - [Secrets-Konzept](#secrets-konzept)
@@ -25,7 +27,7 @@ git tag v1.3.0 && git push origin v1.3.0
        ├─ Job changes:  scripts/changes.sh vergleicht v1.3.0 mit dem vorherigen Release-Tag
        │                → backend=true|false, frontend=true|false
        └─ Job deploy:   nur wenn backend oder frontend true ist, ruft deploy.yml auf
-            └─ Workflow deploy (.github/workflows/deploy.yml)
+            └─ Workflow deploy (.github/workflows/deploy.yml), im GitHub Environment staging
                  ├─ Variables und AWS-Zugangsdaten prüfen, Release v1.3.0 herunterladen
                  ├─ Backend:  Starttest des JARs → JAR in den Artefakt-Bucket → SSM: Dienst neu starten
                  │            → /version.txt meldet 1.3.0?
@@ -62,11 +64,30 @@ Mehr braucht es nicht. SSH-Schlüssel gibt es keinen, weil die Pipeline über SS
 |---|---|---|
 | Speicherung | verschlüsselt. Nach dem Speichern kann sie niemand mehr anzeigen, auch der Besitzer nicht | als Klartext, sichtbar für alle mit Zugriff auf die Einstellungen |
 | in Logs | GitHub ersetzt den Wert durch `***` | erscheint so, wie er ist |
-| bei uns | die drei AWS-Zugangsdaten | die Outputs von OpenTofu: `REGION`, `INSTANCE_ID`, `ARTIFACTS_BUCKET`, `FRONTEND_BUCKET`, `FRONTEND_URL`, `WEB_CONSOLE_URL`, `VERSION_URL` |
+| bei uns | die drei AWS-Zugangsdaten | die Outputs von OpenTofu: `REGION`, `INSTANCE_ID`, `ARTIFACTS_BUCKET`, `FRONTEND_BUCKET`, `FRONTEND_URL`, `WEB_CONSOLE_URL`, `VERSION_URL`, seit Auftrag 324-2 pro Environment |
 
-Die Outputs sind nicht geheim (siehe `INFRASTRUKTUR.md`, Abschnitt Outputs). Darum gehören sie in Variables. Die Pipeline kennt den State von OpenTofu nicht, der liegt nur lokal. Sie liest die Werte deshalb aus den Variables. [`scripts/github-variables.sh`](../scripts/github-variables.sh) überträgt sie nach jedem `tofu apply`, das eine Adresse oder die Instanz ändert.
+Die Outputs sind nicht geheim (siehe `INFRASTRUKTUR.md`, Abschnitt Outputs). Darum gehören sie in Variables. Die Pipeline kennt den State von OpenTofu nicht, der liegt nur lokal. Sie liest die Werte deshalb aus den Variables. [`scripts/github-variables.sh`](../scripts/github-variables.sh) überträgt sie nach jedem `tofu apply`, das eine Adresse oder die Instanz ändert, für eine Umgebung: `scripts/github-variables.sh staging` oder `prod`.
 
 Zugangsdaten stehen nie im Repository, nie in einer Workflow-Datei und nie in einem Log. `deploy.yml` gibt sie nur den drei Schritten, die AWS brauchen, nicht dem ganzen Job. Die Antwort von `aws sts get-caller-identity` gibt der Workflow nicht aus, weil sie den Namen des Lab-Benutzers enthält.
+
+### GitHub Environments: staging und prod
+
+Seit Auftrag 324-2 liegen die Werte der beiden Umgebungen in zwei GitHub Environments, `staging` und `prod`. Ein Job sieht die Werte eines Environments nur, wenn er es mit `environment:` angibt. `deploy.yml` gibt `staging` an.
+
+| Wert | wo | warum |
+|---|---|---|
+| `REGION`, `INSTANCE_ID`, `ARTIFACTS_BUCKET`, `FRONTEND_BUCKET`, `FRONTEND_URL`, `WEB_CONSOLE_URL`, `VERSION_URL` | **Environment Variables**, in beiden Environments mit denselben Namen | die Outputs von OpenTofu: pro Umgebung verschieden, aber nicht geheim. Weil die Namen gleich sind, ist der Deploy-Job für beide Umgebungen derselbe, nur `environment:` ändert sich |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` | **Repository Secrets** | Beide Umgebungen liegen im selben Learner-Lab-Konto, die Zugangsdaten sind für beide dieselben |
+| Environment Secrets | keine | Es gibt keinen SSH-Schlüssel und kein Geheimnis, das nur zu einer Umgebung gehört. In einem echten Konto hätte jede Umgebung eine eigene Rolle oder ein eigenes Konto. Dann wären die Zugangsdaten für prod ein Environment Secret von prod, und ein Job für staging käme nie an prod heran |
+| State, `~/.aws/credentials`, Login des Learner Labs | **nicht in GitHub** | Der State enthält alle Details der Ressourcen, die Pipeline braucht ihn nicht. Die Zugangsdaten setzt `scripts/github-secrets.sh` als Secrets, die Datei selbst bleibt lokal |
+
+Die Repository-Variables aus Auftrag 3 sind gelöscht. Gibt es eine Variable im Repository und im Environment, gilt die des Environments. Fehlt sie im Environment, nähme ein Job aber still den Wert aus dem Repository, also den von staging, auch in einem Job für prod. Ohne Repository-Variables ist sie leer, und `deploy.yml` bricht schon beim Prüfen der Variables ab.
+
+`scripts/github-variables.sh staging` (oder `prod`) legt das Environment an, falls es fehlt, und setzt alle 7 Variables aus den Outputs genau dieser Umgebung.
+
+**Was ändert sich in GitHub nach `tofu destroy` und `tofu apply` einer Umgebung?** `INSTANCE_ID`, `WEB_CONSOLE_URL` und `VERSION_URL`, weil Instanz und Elastic IP neu sind. Bucket-Namen, `FRONTEND_URL` und `REGION` bleiben gleich. Damit keiner vergessen geht, setzt das Skript immer alle 7 Werte, und zwar nur aus dem Ordner dieser einen Umgebung. Vergisst man das Skript ganz, wird das nächste Deployment rot, weil es die alte Instanz und die alte Adresse sucht.
+
+Der Workflow [`environments.yml`](../.github/workflows/environments.yml) zeigt die Werte einer Umgebung: *Actions → environments → Run workflow*, Umgebung wählen. Er gibt nur Variables aus, nie Secrets. Jeder Lauf erscheint in GitHub als Deployment in dieser Umgebung, obwohl er nichts deployt.
 
 ### Learner Lab: neue Zugangsdaten nach jeder Session
 
@@ -174,11 +195,11 @@ Auf GitHub unter *Actions → deploy → Run workflow* die Version eingeben, zum
 gh workflow run deploy --repo Flashbibi/450-tictactest-mvk -f version=1.2.0
 ```
 
-Deployt werden Backend und Frontend dieser Version, mit denselben Prüfungen wie nach einem Release. Das braucht man in drei Fällen:
+Deployt werden Backend und Frontend dieser Version nach staging, mit denselben Prüfungen wie nach einem Release. Das braucht man in drei Fällen:
 
 - **Rollback:** Läuft 1.3.0 und ist kaputt, deployt man 1.2.0. Danach zeigt das Frontend 1.2.0.
 - **Kaputter Release:** Startet das JAR nicht, bricht der Starttest ab, bevor etwas deployt ist. Die bisherige Version läuft ohne Unterbruch weiter. Repariert wird mit einem neuen Release. Ist ein Fehler erst nach dem Deployment aufgefallen, deployt man die letzte funktionierende Version von Hand, ein Lauf dauert rund eine Minute.
-- **Nach `tofu destroy` und `tofu apply`:** Die Buckets sind leer, und Instanz und Elastic IP sind neu. In GitHub ändern sich `INSTANCE_ID`, `WEB_CONSOLE_URL` und `VERSION_URL`, also `scripts/github-variables.sh` ausführen. Bucket-Namen und `FRONTEND_URL` bleiben dank der Konto-ID gleich. Danach die aktuelle Version von Hand deployen.
+- **Nach `tofu destroy` und `tofu apply`:** Die Buckets sind leer, und Instanz und Elastic IP sind neu. In GitHub ändern sich `INSTANCE_ID`, `WEB_CONSOLE_URL` und `VERSION_URL`, also `scripts/github-variables.sh staging` ausführen. Bucket-Namen und `FRONTEND_URL` bleiben dank der Konto-ID gleich. Danach die aktuelle Version von Hand deployen.
 
 ## Nachweis
 
@@ -267,7 +288,7 @@ Tag v1.4.0 → Release (einmal gebaut)
 
 ## Deployment von Hand
 
-Das Vorgehen aus Auftrag 2 und die Vorlage für die Pipeline. Alle Befehle laufen in einer Bash im Hauptordner des Repositorys, unter Windows in der Git Bash.
+Das Vorgehen aus Auftrag 2 und die Vorlage für die Pipeline. Seit Auftrag 324-2 gilt es für staging und prod. Alle Befehle laufen in einer Bash im Hauptordner des Repositorys, unter Windows in der Git Bash.
 
 ### Voraussetzungen
 
@@ -275,31 +296,36 @@ Das Vorgehen aus Auftrag 2 und die Vorlage für die Pipeline. Alle Befehle laufe
 - Das Learner Lab ist gestartet. Die Zugangsdaten aus *AWS Details → AWS CLI* stehen in `~/.aws/credentials`. Sie gelten nur für diese Session und kommen nie ins Repository.
 - Prüfen: `aws sts get-caller-identity` zeigt ein Konto und die Rolle `voclabs`.
 
-### 0. Infrastruktur erstellen
+### 0. Umgebung wählen und Infrastruktur erstellen
+
+```bash
+ENV=prod                           # oder staging
+tf() { tofu -chdir="infra/envs/$ENV" "$@"; }   # alle tofu-Befehle für diese Umgebung
+```
 
 Nur beim ersten Mal und nach `tofu destroy`:
 
 ```bash
-tofu -chdir=infra init
-tofu -chdir=infra apply
-scripts/github-variables.sh        # für die Pipeline: Outputs als GitHub Variables
+tf init
+tf apply
+scripts/github-variables.sh "$ENV"   # für die Pipeline: Outputs als Variables des Environments
 ```
 
-`apply` legt die beiden Buckets mit der AWS CLI an, der Grund steht in [`INFRASTRUKTUR.md`](../INFRASTRUKTUR.md). Eine neue Instanz richtet sich beim ersten Start selbst ein (`infra/setup.sh.tftpl`). Das dauert einige Minuten. Fertig ist sie, wenn die Web-Konsole antwortet:
+`apply` legt die beiden Buckets mit der AWS CLI an, der Grund steht in [`INFRASTRUKTUR.md`](../INFRASTRUKTUR.md). Eine neue Instanz richtet sich beim ersten Start selbst ein (`infra/modules/tictactest/setup.sh.tftpl`). Das dauert einige Minuten. Fertig ist sie, wenn die Web-Konsole antwortet:
 
 ```bash
-until curl -fs -o /dev/null "$(tofu -chdir=infra output -raw web_console_url)"; do sleep 10; done
+until curl -fs -o /dev/null "$(tf output -raw web_console_url)"; do sleep 10; done
 ```
 
 ### 1. Version wählen und Werte aus OpenTofu holen
 
 ```bash
-VERSION=1.1.0                      # Version des Releases, ohne „v“
+VERSION=1.4.0                      # Version des Releases, ohne „v“
 
-INSTANCE_ID=$(tofu -chdir=infra output -raw instance_id)
-ARTIFACTS_BUCKET=$(tofu -chdir=infra output -raw artifacts_bucket)
-FRONTEND_BUCKET=$(tofu -chdir=infra output -raw frontend_bucket)
-export AWS_DEFAULT_REGION=$(tofu -chdir=infra output -raw region)
+INSTANCE_ID=$(tf output -raw instance_id)
+ARTIFACTS_BUCKET=$(tf output -raw artifacts_bucket)
+FRONTEND_BUCKET=$(tf output -raw frontend_bucket)
+export AWS_DEFAULT_REGION=$(tf output -raw region)
 ```
 
 Die Outputs sind die Schnittstelle zwischen Infrastruktur und Deployment. Die Namen der Buckets enthalten die Konto-ID, darum stehen sie nirgends fest im Code.
@@ -349,10 +375,10 @@ aws s3 sync "$WORK/frontend/" "s3://$FRONTEND_BUCKET/" --delete --exclude config
 ### 5. Prüfen
 
 ```bash
-curl -s "$(tofu -chdir=infra output -raw version_url)"                 # Backend: die neue Version
-curl -s "$(tofu -chdir=infra output -raw frontend_url)/version.txt"    # Frontend: die neue Version
-curl -s "$(tofu -chdir=infra output -raw frontend_url)/config.js"      # die Elastic IP, nicht localhost
-tofu -chdir=infra plan                                                 # No changes.
+curl -s "$(tf output -raw version_url)"                 # Backend: die neue Version
+curl -s "$(tf output -raw frontend_url)/version.txt"    # Frontend: die neue Version
+curl -s "$(tf output -raw frontend_url)/config.js"      # die Elastic IP und die Umgebung, nicht localhost
+tf plan                                                 # No changes.
 ```
 
 Danach `frontend_url` im Browser öffnen und eine Partie spielen. Unten müssen Frontend und Backend die neue Version zeigen.

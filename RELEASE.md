@@ -1,6 +1,6 @@
 # Release-Prozess
 
-Stand: 24.11.2026 · Workflow: [`.github/workflows/release.yml`](.github/workflows/release.yml) · Änderungen: [`CHANGELOG.md`](CHANGELOG.md)
+Stand: 09.12.2026 · Workflow: [`.github/workflows/release.yml`](.github/workflows/release.yml) · Änderungen: [`CHANGELOG.md`](CHANGELOG.md)
 
 ## Ablauf
 
@@ -17,7 +17,7 @@ Git-Tag erstellen und zu GitHub pushen
     ↓
 GitHub Actions: Tests → JAR und Frontend-Archiv → GitHub Release mit beiden Dateien
     ↓
-GitHub Actions: die geänderten Teile auf AWS deployen und prüfen (ab 1.2.1, siehe docs/deployment.md)
+GitHub Actions: die geänderten Teile nach staging deployen und prüfen (ab 1.2.1, siehe docs/deployment.md)
     ↓
 Release-Assets herunterladen und testen
 ```

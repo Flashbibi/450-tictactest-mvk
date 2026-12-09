@@ -4,18 +4,26 @@ TicTacToe in der Konsole: Du spielst X, der Computer O. Projekt der Module M450 
 
 ## Web-App
 
-**Spielen:** <http://tictactest-frontend-827848230032.s3-website-us-east-1.amazonaws.com>
+**Spielen:** <http://tictactest-prod-frontend-827848230032.s3-website-us-east-1.amazonaws.com>
 
 Ins Terminal klicken, die Nummer eines freien Feldes (0 bis 8) tippen und Enter drücken. Unten auf der Seite stehen die Versionen von Frontend und Backend.
 
-- Die Web-App läuft im AWS Learner Lab. Ausserhalb einer Lab-Session ist die EC2-Instanz gestoppt: Die Seite lädt, aber das Terminal bleibt leer, und das Backend ist „nicht erreichbar“. Nach dem Start des Labs läuft alles von selbst wieder, mit derselben Adresse und derselben Version.
-- Die Web-Konsole direkt, ohne Frontend: <http://100.56.90.107/>. Die laufende Version steht unter <http://100.56.90.107/version.txt>.
+| | prod | staging |
+|---|---|---|
+| Frontend | <http://tictactest-prod-frontend-827848230032.s3-website-us-east-1.amazonaws.com> | <http://tictactest-frontend-827848230032.s3-website-us-east-1.amazonaws.com> |
+| Web-Konsole direkt | … | <http://100.56.90.107/> |
+| Version des Backends | … | <http://100.56.90.107/version.txt> |
+
+- staging zeigt oben ein gelbes Banner „STAGING“. Dort landet jeder Release zuerst, prod bekommt ihn danach (siehe [`docs/environments.md`](docs/environments.md)).
+- Die Web-App läuft im AWS Learner Lab. Ausserhalb einer Lab-Session sind die EC2-Instanzen gestoppt: Die Seite lädt, aber das Terminal bleibt leer, und das Backend ist „nicht erreichbar“. Nach dem Start des Labs läuft alles von selbst wieder, mit denselben Adressen und denselben Versionen.
 
 ## Stand
 
 - **Auftrag 1, Web-Konsole:** fertig, siehe [`WEBKONSOLE.md`](WEBKONSOLE.md)
 - **Auftrag 2, Infrastruktur mit OpenTofu:** fertig. Die Konfiguration steht in [`infra/`](infra), die Entscheidungen und das Protokoll der Deployments und Experimente in [`INFRASTRUKTUR.md`](INFRASTRUKTUR.md), jeder Befehl eines Deployments in [`docs/deployment.md`](docs/deployment.md)
 - **Auftrag 3, automatisches Deployment bei einem Release:** Jeder Release deployt nur die Teile, die sich seit dem vorherigen Release geändert haben ([`deploy.yml`](.github/workflows/deploy.yml), aufgerufen von [`release.yml`](.github/workflows/release.yml)). Jede veröffentlichte Version lässt sich von Hand erneut deployen. Secrets-Konzept, Ablauf, Nachweis und Reflexion stehen in [`docs/deployment.md`](docs/deployment.md)
+- **Auftrag 324-1, Umgebungskonzept:** fertig, siehe [`docs/environments.md`](docs/environments.md)
+- **Auftrag 324-2, staging und prod:** Die bestehende Umgebung ist staging, prod ist neu, beide aus demselben Modul mit eigenem State ([`infra/envs/`](infra/envs)). Ein Release geht automatisch nach staging, mit den Werten des GitHub Environments staging. Ansatz, Übernahme, Isolation und Protokoll stehen in [`docs/environments.md`](docs/environments.md#umsetzung-staging-und-prod-auftrag-324-2), die Environments im Secrets-Konzept in [`docs/deployment.md`](docs/deployment.md#github-environments-staging-und-prod)
 - Vom 17. bis 24.11.2026 hatte GitHub Actions für dieses Repository gesperrt. Release 1.2.0 ist deshalb ohne Actions entstanden, mit denselben Schritten wie der Release-Workflow, und der Pull Request für Auftrag 2 wurde nach einer lokalen Prüfung ohne CI-Checks gemergt (siehe `INFRASTRUKTUR.md`, Protokoll)
 
 ## Dokumentation
