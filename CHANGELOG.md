@@ -2,6 +2,11 @@
 
 Alle wichtigen Änderungen an TicTacTest, die neueste Version zuoberst. Wie die Versionsnummer entsteht, steht in [`RELEASE.md`](RELEASE.md).
 
+## 1.4.0 - 2026-12-09
+
+### Added
+- Frontend: Ausserhalb von prod steht oben ein Banner mit dem Namen der Umgebung, zum Beispiel STAGING. Der Name kommt aus `config.js`, nicht aus dem Code
+
 ## 1.3.2 - 2026-11-25
 
 ### Fixed
