@@ -39,7 +39,7 @@ resource "terraform_data" "bucket_tags" {
   triggers_replace = [terraform_data.bucket[each.key].output.name, var.environment]
 
   provisioner "local-exec" {
-    command = "aws s3api put-bucket-tagging --bucket ${terraform_data.bucket[each.key].output.name} --region ${data.aws_region.current.region} --tagging \"TagSet=[{Key=Project,Value=tictactest},{Key=Environment,Value=${var.environment}}]\""
+    command = "aws s3api put-bucket-tagging --bucket ${terraform_data.bucket[each.key].output.name} --region ${data.aws_region.current.region} --tagging TagSet=[{Key=Project,Value=tictactest},{Key=Environment,Value=${var.environment}}]"
   }
 }
 
