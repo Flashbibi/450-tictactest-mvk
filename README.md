@@ -11,8 +11,8 @@ Ins Terminal klicken, die Nummer eines freien Feldes (0 bis 8) tippen und Enter 
 | | prod | staging |
 |---|---|---|
 | Frontend | <http://tictactest-prod-frontend-827848230032.s3-website-us-east-1.amazonaws.com> | <http://tictactest-frontend-827848230032.s3-website-us-east-1.amazonaws.com> |
-| Web-Konsole direkt | … | <http://100.56.90.107/> |
-| Version des Backends | … | <http://100.56.90.107/version.txt> |
+| Web-Konsole direkt | <http://32.198.139.211/> | <http://100.56.90.107/> |
+| Version des Backends | <http://32.198.139.211/version.txt> | <http://100.56.90.107/version.txt> |
 
 - staging zeigt oben ein gelbes Banner „STAGING“. Dort landet jeder Release zuerst, prod bekommt ihn danach (siehe [`docs/environments.md`](docs/environments.md)).
 - Die Web-App läuft im AWS Learner Lab. Ausserhalb einer Lab-Session sind die EC2-Instanzen gestoppt: Die Seite lädt, aber das Terminal bleibt leer, und das Backend ist „nicht erreichbar“. Nach dem Start des Labs läuft alles von selbst wieder, mit denselben Adressen und denselben Versionen.
