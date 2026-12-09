@@ -2,6 +2,7 @@ name: deploy
 
 # Auftrag 3: bringt einen veröffentlichten Release auf die Infrastruktur aus infra/. Gebaut wird hier nichts, deployt
 # werden die Dateien aus dem GitHub-Release. Die Schritte sind dieselben wie in docs/deployment.md.
+# Seit Auftrag 324-2 immer nach staging (infra/envs/staging). Nach prod geht es erst mit der Promotion (Auftrag 324-3).
 # Zwei Auslöser:
 # - release.yml ruft diesen Workflow nach jedem Release auf, nur für die Teile, die sich seit dem vorherigen Release
 #   geändert haben (scripts/changes.sh)
@@ -32,6 +33,11 @@ permissions:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    # Der Job läuft im GitHub Environment staging: vars.* sind die Variables von staging. GitHub zeigt den Lauf
+    # unter Deployments, mit einem Link auf das Frontend
+    environment:
+      name: staging
+      url: ${{ vars.FRONTEND_URL }}
     # Nie zwei Deployments gleichzeitig: Ein zweites wartet, bis das erste fertig ist
     concurrency:
       group: deploy
@@ -41,7 +47,7 @@ jobs:
       # Von Hand wird immer beides deployt, nach einem Release nur, was sich geändert hat
       BACKEND: ${{ github.event_name == 'workflow_dispatch' || inputs.backend }}
       FRONTEND: ${{ github.event_name == 'workflow_dispatch' || inputs.frontend }}
-      # Die Outputs von OpenTofu als GitHub Variables. Sie sind nicht geheim (siehe docs/deployment.md)
+      # Die Outputs von OpenTofu als Variables des Environments. Sie sind nicht geheim (siehe docs/deployment.md)
       AWS_DEFAULT_REGION: ${{ vars.REGION }}
       INSTANCE_ID: ${{ vars.INSTANCE_ID }}
       ARTIFACTS_BUCKET: ${{ vars.ARTIFACTS_BUCKET }}
@@ -57,7 +63,7 @@ jobs:
           echo "Version ${VERSION#v}, Backend: $BACKEND, Frontend: $FRONTEND"
           for name in AWS_DEFAULT_REGION INSTANCE_ID ARTIFACTS_BUCKET FRONTEND_BUCKET FRONTEND_URL WEB_CONSOLE_URL VERSION_URL; do
             if [ -z "${!name}" ]; then
-              echo "::error::$name ist leer. Nach tofu apply scripts/github-variables.sh ausführen"
+              echo "::error::$name ist im Environment staging leer. Nach tofu apply scripts/github-variables.sh staging ausführen"
               exit 1
             fi
           done
@@ -171,7 +177,7 @@ jobs:
       - name: Zusammenfassung
         run: |
           {
-            echo "### Deployment v$VERSION"
+            echo "### Deployment v$VERSION nach staging"
             echo ""
             echo "| Auslöser | Backend deployt | Frontend deployt |"
             echo "|---|---|---|"
