@@ -121,5 +121,6 @@ Ein Release gilt erst als erfolgreich, wenn die veröffentlichten Dateien getest
 | 1.3.0 | 25.11.2026 | Pipeline, Linus | ja (Pipeline) | ja (Starttest) | ja, auf AWS |
 | 1.3.1 | 25.11.2026 | Pipeline | ja (Pipeline) | nein, startet nicht (Test) | – |
 | 1.3.2 | 25.11.2026 | Pipeline, Linus | ja (Pipeline) | ja (Starttest) | ja, auf AWS |
+| 1.4.0 | 09.12.2026 | Pipeline, Linus | ja (Pipeline) | ja (Starttest beim Deployment nach dem Neuaufbau von staging) | ja, auf prod. Auf staging Banner und Versionen geprüft |
 
 1.2.0 ist ohne GitHub Actions erstellt, weil GitHub Actions für das Repository gesperrt hat (siehe `INFRASTRUKTUR.md`, Protokoll).

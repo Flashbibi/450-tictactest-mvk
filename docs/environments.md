@@ -350,21 +350,23 @@ infra/
 
 ### Protokoll auf AWS
 
-Durchgeführt am … im AWS Learner Lab.
+Durchgeführt am 09.12.2026 im AWS Learner Lab. Uhrzeiten in UTC, die Links führen zu den Läufen auf GitHub Actions.
 
 | Schritt | Ergebnis |
 |---|---|
-| Vorher: `tofu plan` auf dem alten Stand | … |
-| Übernahme: `tofu plan` in `infra/envs/staging` | … |
-| Übernahme: `tofu apply`, danach `tofu plan` | … |
-| Adressen von staging nach der Übernahme | … |
-| prod: `tofu apply`, danach `tofu plan` | … |
-| Release 1.4.0 automatisch nach staging | … |
-| 1.4.0 von Hand nach prod | … |
-| Workflow `environments` | … |
-| Isolation: `tofu destroy` auf staging | … |
-| Isolation: prod während Abbau und Aufbau von staging | … |
-| Isolation: `tofu apply` auf staging | … |
-| staging wieder mit 1.4.0 | … |
-| prod nach dem Isolationstest: `tofu plan` | … |
-| Löschschutz: `tofu plan -destroy` auf prod | … |
+| Vorher: `tofu plan` auf dem alten Stand | 08:20: „No changes. Your infrastructure matches the configuration.“ Danach den State ausserhalb des Repositorys gesichert |
+| Übernahme: `tofu plan` in `infra/envs/staging` | 08:21: 2 to add, 4 to change, 0 to destroy. Alle 9 Ressourcen verschoben: 5 „has moved to module.tictactest.…“, 4 „(moved from …)“ mit Änderung in-place (Instanz, Elastic IP und Security Group nur Tags, `config.js` mit `environment: "staging"`). Neu nur die beiden `bucket_tags`. Kein `user_data`, kein `must be replaced` |
+| Übernahme: `tofu apply`, danach `tofu plan` | Erster Versuch um 08:22 mit Fehler: Die `moved` und die 4 Änderungen gingen durch, die beiden `bucket_tags` scheiterten mit „Error parsing parameter '--tagging': Expected: '=', received: '"'“ (`ParamValidation`). Ursache: Unter Windows führt OpenTofu `local-exec` mit `cmd /C` aus, und die Anführungszeichen um `TagSet=…` kamen bei der AWS CLI als Teil des Werts an. In der Simulation trat der Fehler nicht auf. Fix: die Tags ohne Anführungszeichen übergeben ([c4391a1](https://github.com/Flashbibi/450-tictactest-mvk/commit/c4391a143bbf5ee57d2e86e627a93f40ee9867d4)). Danach Plan 2 to add, 0 to change, 2 to destroy, nur die zwei als *tainted* markierten `bucket_tags` (ihr destroy entfernt sie nur aus dem State). `apply` um 08:30: 2 added, 0 changed, 2 destroyed. `tofu plan` danach: No changes. Beide Buckets haben die Tags `Project = tictactest` und `Environment = staging` |
+| Adressen von staging nach der Übernahme | gleich wie vorher: Frontend `http://tictactest-frontend-827848230032.s3-website-us-east-1.amazonaws.com`, Web-Konsole `http://100.56.90.107/`, Instanz `i-009e32b36802142f8`. `version.txt` meldet 1.3.2, `config.js` enthält `environment: "staging"`. Der Webfilter des Netzwerks (FortiGuard) sperrte die Adresse der Web-Konsole, geprüft wurde darum über ein anderes Netz |
+| prod: `tofu apply`, danach `tofu plan` | Plan 12 to add, 0 to change, 0 to destroy. `apply` um 08:46: 12 added, `make_bucket` für `tictactest-prod-artifacts-…` und `tictactest-prod-frontend-…`, kein `AccessDenied`. `tofu plan` danach: No changes. Die Web-Konsole `http://32.198.139.211/` antwortete 36 Sekunden nach dem `apply`, Instanz `i-03598a4158c8c3694`, `config.js` mit `environment: "prod"` |
+| Release 1.4.0 automatisch nach staging | Tag v1.4.0 um 09:23, [release](https://github.com/Flashbibi/450-tictactest-mvk/actions/runs/48270164597) grün. `changes`: previous=v1.3.2, backend=false, frontend=true. Der Job `deploy` lief im Environment staging und deployte nur das Frontend. Danach Frontend 1.4.0 · Backend 1.3.2, `config.js` mit `environment: "staging"`, Deployment `staging` für `v1.4.0` |
+| 1.4.0 von Hand nach prod | um 10:06 nach [`deployment.md`](deployment.md#deployment-von-hand) mit `ENV=prod`, in 15 Sekunden. Backend 1.4.0, Frontend 1.4.0, `config.js` mit `http://32.198.139.211/` und `environment: "prod"`, `tofu plan` danach: No changes |
+| Workflow `environments` | [staging](https://github.com/Flashbibi/450-tictactest-mvk/actions/runs/48277857134) und [prod](https://github.com/Flashbibi/450-tictactest-mvk/actions/runs/48277864661) grün, mit verschiedenen Werten: `INSTANCE_ID` `i-009e32b36802142f8` und `i-03598a4158c8c3694`, `WEB_CONSOLE_URL` `http://100.56.90.107/` und `http://32.198.139.211/`. In keinem Log ein Secret |
+| Isolation: `tofu destroy` auf staging | Plan 0 to add, 0 to change, 11 to destroy, nur Ressourcen von staging. `apply` 10:17:39 bis 10:18:21: 11 destroyed, `remove_bucket` für beide Buckets. `tofu plan` auf prod danach: No changes |
+| Isolation: prod während Abbau und Aufbau von staging | alle 5 Sekunden abgefragt, von 10:08:49 bis 10:25:41: 159 Abfragen, jede mit Frontend `200` und Backend `1.4.0`. Davon 7 während des Abbaus, 6 während des Aufbaus und 7 während des Deployments von staging |
+| Isolation: `tofu apply` auf staging | nach 2 Minuten Wartezeit: Plan 11 to add, 0 to change, 0 to destroy. `apply` 10:20:36 bis 10:21:11: 11 added, `make_bucket` ohne `OperationAborted`. Frontend unter derselben Adresse, neue Instanz `i-0c8abd13d82854d0a`, neue IP: `http://100.56.90.107/` → `http://98.91.49.87/`. Web-Konsole um 10:21:53 da. Danach `scripts/github-variables.sh staging`: neue `INSTANCE_ID` und `WEB_CONSOLE_URL` |
+| staging wieder mit 1.4.0 | [deploy](https://github.com/Flashbibi/450-tictactest-mvk/actions/runs/48280841299) mit version=1.4.0 grün, mit Starttest. Backend 1.4.0, Frontend 1.4.0, `config.js` zeigt auf `http://98.91.49.87/` |
+| prod nach dem Isolationstest: `tofu plan` | No changes |
+| Löschschutz: `tofu plan -destroy` auf prod | abgebrochen mit „Error: Resource instance cannot be destroyed“: „Resource instance terraform_data.loeschschutz has prevent_destroy set, but the plan calls for it to be destroyed.“ Nur `plan`, nichts gelöscht. prod danach: No changes, Backend 1.4.0 |
+
+Linus hat danach beide Frontends im Browser geöffnet: staging zeigt oben das gelbe Banner „STAGING“, prod keines. Auf beiden zeigten Frontend und Backend 1.4.0. Auf prod hat er eine Partie gespielt, sie lief.
