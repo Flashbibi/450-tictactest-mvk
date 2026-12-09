@@ -1,12 +1,10 @@
 # Bucket-Namen sind weltweit eindeutig. Die Konto-ID im Namen macht sie eindeutig, ohne Zufall.
-data "aws_caller_identity" "current" {}
-
 locals {
   buckets = {
     # Privat: hierhin legt das Deployment das JAR und seine Version, die Instanz holt beides vor jedem Start
-    artifacts = "tictactest-artifacts-${data.aws_caller_identity.current.account_id}"
+    artifacts = "${var.name_prefix}-artifacts-${data.aws_caller_identity.current.account_id}"
     # Öffentlich: das Frontend als Static Website
-    frontend = "tictactest-frontend-${data.aws_caller_identity.current.account_id}"
+    frontend = "${var.name_prefix}-frontend-${data.aws_caller_identity.current.account_id}"
   }
 }
 
@@ -19,7 +17,7 @@ resource "terraform_data" "bucket" {
 
   input = {
     name   = each.value
-    region = var.region
+    region = data.aws_region.current.region
   }
 
   provisioner "local-exec" {
@@ -30,6 +28,18 @@ resource "terraform_data" "bucket" {
   provisioner "local-exec" {
     when    = destroy
     command = "aws s3 rb s3://${self.input.name} --region ${self.input.region} --force"
+  }
+}
+
+# Buckets aus der CLI haben keine Tags. Die setzt dieser Schritt, auch bei Buckets, die es schon gibt.
+# Ändern sich der Name oder die Umgebung, läuft er nochmals.
+resource "terraform_data" "bucket_tags" {
+  for_each = local.buckets
+
+  triggers_replace = [terraform_data.bucket[each.key].output.name, var.environment]
+
+  provisioner "local-exec" {
+    command = "aws s3api put-bucket-tagging --bucket ${terraform_data.bucket[each.key].output.name} --region ${data.aws_region.current.region} --tagging \"TagSet=[{Key=Project,Value=tictactest},{Key=Environment,Value=${var.environment}}]\""
   }
 }
 
@@ -78,9 +88,10 @@ resource "aws_s3_object" "frontend_config" {
   cache_control = "no-store"
 
   content = <<-EOT
-    // Von OpenTofu geschrieben (infra/buckets.tf). Nicht von Hand ändern und nicht mit dem Frontend deployen.
+    // Von OpenTofu geschrieben (infra/modules/tictactest/buckets.tf). Nicht von Hand ändern und nicht mit dem Frontend deployen.
     window.TICTACTEST_CONFIG = {
-      webConsoleUrl: "http://${aws_eip.web.public_ip}/"
+      webConsoleUrl: "http://${aws_eip.web.public_ip}/",
+      environment: "${var.environment}"
     };
   EOT
 }
