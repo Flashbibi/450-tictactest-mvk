@@ -33,6 +33,17 @@ h1 {
 	color: #1f5fbf;
 }
 
+/* Name der Umgebung ausserhalb von prod (app.js) */
+.environment-banner {
+	padding: 0.4rem;
+	border-radius: 8px;
+	background: #f9d71c;
+	color: #1d2433;
+	font-weight: bold;
+	letter-spacing: 0.2em;
+	text-align: center;
+}
+
 /* dieselben Farben wie X und O im Terminal */
 .cross {
 	color: #c62828;

@@ -1,8 +1,8 @@
 # Umgebungskonzept
 
-M324, Auftrag 324-1 · Stand: 02.12.2026
+M324, Aufträge 324-1 und 324-2 · Stand: 09.12.2026
 
-Heute gibt es den DevContainer und eine Umgebung in AWS (Web-App-Auftrag 2). In Auftrag 324-2 wird die bestehende AWS-Umgebung zu **staging**, und **prod** kommt neu dazu. Der Ausblick am Ende von [`deployment.md`](deployment.md) hatte noch drei Umgebungen in AWS. Ab jetzt gilt dieses Konzept: dev ist der DevContainer.
+Bis Auftrag 324-2 gab es den DevContainer und eine Umgebung in AWS (Web-App-Auftrag 2). Seither ist die bestehende AWS-Umgebung **staging**, und **prod** ist neu dazugekommen ([Umsetzung](#umsetzung-staging-und-prod-auftrag-324-2)). Der Ausblick am Ende von [`deployment.md`](deployment.md) hatte noch drei Umgebungen in AWS. Ab jetzt gilt dieses Konzept: dev ist der DevContainer.
 
 ## Wozu mehrere Umgebungen?
 
@@ -11,7 +11,7 @@ Heute gibt es den DevContainer und eine Umgebung in AWS (Web-App-Auftrag 2). In 
 | Bestandteil | bei uns |
 |---|---|
 | Infrastruktur | EC2-Instanz `t2.micro` mit Amazon Linux 2023, Elastic IP und Security Group. Darauf Corretto 25, ttyd, nginx und der Dienst `tictactest`. Frontend-Bucket als S3-Website, privater Artefakt-Bucket, das Instance Profile für S3 und SSM. Beschrieben in `infra/`, festgehalten im OpenTofu-State |
-| Konfiguration | `config.js` mit der Adresse der Web-Konsole. Die Werte in `infra/variables.tf` (Region, Instanztyp, `max_clients`, ttyd-Version). GitHub Variables (Bucket-Namen, Instanz-ID, URLs) und Secrets (Zugangsdaten der Lab-Session) |
+| Konfiguration | `config.js` mit der Adresse der Web-Konsole. Die Werte in `infra/modules/tictactest/variables.tf` (Region, Instanztyp, `max_clients`, ttyd-Version). GitHub Variables (Bucket-Namen, Instanz-ID, URLs) und Secrets (Zugangsdaten der Lab-Session) |
 | Artefakt | `tictactest-<Version>.jar` im Artefakt-Bucket und der Inhalt von `tictactest-frontend-<Version>.zip` im Frontend-Bucket, beide aus dem GitHub-Release. `version.txt` zeigt, welche Version läuft |
 | Daten | keine Spieldaten, TicTacTest speichert nichts. Nur die Logs von ttyd und nginx auf der Instanz, sie gehen beim Abbau verloren |
 | Personen | Der Entwickler baut und betreibt sie (Learner Lab, Secrets, Variables). Die Pipeline deployt mit den Zugangsdaten aus den Secrets. Die Lehrperson schaut sie an, die Klasse spielt |
@@ -84,9 +84,9 @@ Ja, wenn ein Fehler niemandem schadet und schnell behoben ist: ein Prototyp, ein
 | Zugriff: Wer darf was (Applikation, Logs, SSH)? | alles, eigener Rechner | App: Entwickler und Lehrperson · Logs: Entwickler über SSM · SSH: niemand | App: alle · Logs: nur wer den Betrieb macht, über SSM · SSH: niemand · deployen darf nur die Pipeline | ✅ 💭 |
 | Grösse der Infrastruktur | ein DevContainer auf dem eigenen Rechner | 1 EC2 `t2.micro` mit Elastic IP, 2 S3-Buckets | gleich wie staging | ✅ |
 | Darf die Umgebung jederzeit abgebaut werden? | ja | ja, ausser während einer Abnahme. `tofu apply` und ein Deployment von Hand bauen sie in Minuten wieder auf | nein, das wäre ein Ausfall für alle Spielenden | ✅ |
-| Woran erkennt man, in welcher Umgebung man ist? | `localhost` in der Adresse, Version `dev` unten auf der Seite | gelbes Banner „STAGING“, `[staging]` im Seitentitel, `staging` in Namen und Tags | kein Banner, `prod` in Namen und Tags | ✅ |
+| Woran erkennt man, in welcher Umgebung man ist? | `localhost` in der Adresse, Version `dev` unten auf der Seite | gelbes Banner „STAGING“, `[staging]` im Seitentitel, Tag `Environment = staging` | kein Banner, Namen mit `tictactest-prod`, Tag `Environment = prod` | ✅ |
 | *Betriebssystem, Java, ttyd* | Alpine, Zulu JDK 25, ttyd aus dem Alpine-Paket | Amazon Linux 2023, Corretto 25, ttyd 1.7.7 | gleich wie staging | ✅ |
-| *Konfiguration* | `frontend/config.js` aus dem Repo, zeigt auf `localhost:8080` | `config.js` von OpenTofu, GitHub Variables für staging | eigenes `config.js` von OpenTofu, eigene Variables | ✅ |
+| *Konfiguration* | `frontend/config.js` aus dem Repo, zeigt auf `localhost:8080` | `config.js` von OpenTofu, Variables im GitHub Environment staging | eigenes `config.js` von OpenTofu, Variables im Environment prod | ✅ |
 | *Welche Version läuft?* | der Stand im Arbeitsverzeichnis | der neueste Release | der letzte freigegebene Release, oft älter als auf staging | ✅ |
 | *Kosten* | keine | rund 4 USD im Monat vom Learner-Lab-Guthaben, vor allem Elastic IP und Disk, auch bei pausiertem Lab | nochmals gleich viel | ✅ |
 
@@ -99,7 +99,7 @@ Nur im Konzept (💭):
 
 ### staging und prod: gleich oder verschieden?
 
-Eine Abnahme auf staging sagt nur etwas über prod aus, wenn beide gleich aufgebaut sind. Darum entstehen beide aus demselben Code in `infra/`, nur mit einem anderen Wert für `environment` und je einem eigenen State.
+Eine Abnahme auf staging sagt nur etwas über prod aus, wenn beide gleich aufgebaut sind. Darum entstehen beide aus demselben Modul `infra/modules/tictactest`, nur mit einem anderen Wert für `environment` und je einem eigenen State.
 
 **Muss gleich sein:**
 
@@ -125,7 +125,7 @@ Aus dem **Artefakt** kommt kein Unterschied. Das Frontend-ZIP enthält zwar das 
 ### Nicht aus Versehen auf prod testen
 
 - staging zeigt oben ein gelbes Banner „STAGING“ und `[staging]` im Seitentitel. prod hat kein Banner.
-- Namen und Tags aller Ressourcen enthalten die Umgebung, zum Beispiel `Environment = prod`.
+- Alle Ressourcen tragen das Tag `Environment`, und die Namen von prod beginnen mit `tictactest-prod`.
 - Nach prod deployt nur die Pipeline, und nur nach einer Freigabe von Hand. Für eine Abnahme muss niemand prod öffnen.
 - Getestet und abgenommen wird nur auf staging. Auf prod wird nach einem Deployment nur geprüft, ob die richtige Version läuft (`/version.txt`).
 
@@ -282,3 +282,89 @@ flowchart TD
 - **Wie:** `deploy.yml` von Hand starten, Umgebung prod, mit der Version, die vorher auf prod lief. Das Artefakt kommt aus dem GitHub-Release. Die Pipeline deployt die geänderten Teile und prüft `/version.txt`.
 - **Wohin:** nur prod. staging behält die fehlerhafte Version, damit man den Fehler dort untersuchen kann.
 - **Danach:** der Fix über den normalen Weg oder den Hotfix-Weg. Die Prüfung auf den Vorfahren gilt für den Rollback nicht, er geht absichtlich zurück.
+
+## Umsetzung: staging und prod (Auftrag 324-2)
+
+```
+infra/
+├─ modules/tictactest/   alle Ressourcen, nur einmal beschrieben
+├─ envs/staging/         Provider, Werte von staging, moved.tf, eigener State
+└─ envs/prod/            Provider, Werte von prod, loeschschutz.tf, eigener State
+```
+
+### Ansatz
+
+| | **Modul + Ordner pro Umgebung (gewählt)** | Root-Modul + `.tfvars` | Workspaces |
+|---|---|---|---|
+| So geht es | Das Modul beschreibt die Ressourcen. `infra/envs/staging` und `infra/envs/prod` rufen es mit ihren Werten auf, jeder Ordner hat seinen State | derselbe Code, `tofu apply -var-file=prod.tfvars`. Den State trennt erst `-backend-config` oder `-state`, sonst landen beide Umgebungen im selben | derselbe Code, `tofu workspace select prod`. Jeder Workspace hat seinen State in `terraform.tfstate.d/` |
+| `tofu destroy` in der falschen Umgebung | Die Umgebung steht im Befehl (`-chdir=infra/envs/prod`). Auf prod bricht es trotzdem ab, wegen des Löschschutzes | Vertauscht man Datei oder State, landen die Werte der einen Umgebung im State der anderen. Ein vergessenes `-state` genügt | Der Befehl zeigt nicht, welcher Workspace gewählt ist. Ein `destroy` im falschen löscht prod |
+| Bestehende Umgebung übernehmen | State in den Ordner kopieren und 8 `moved`-Blöcke | am einfachsten: Der bisherige State wird der von staging | einfach: den State in den Workspace `staging` schieben (`tofu state push`) |
+| `prevent_destroy` nur für prod | geht, mit einer Ressource nur im Ordner von prod | geht nicht | geht nicht |
+
+`prevent_destroy` braucht einen festen Wert, keine Variable. Bei `.tfvars` und bei Workspaces ist der Code für beide Umgebungen derselbe, also gälte der Schutz für beide oder für keine.
+
+**Entscheid: Modul + Ordner pro Umgebung.** Die Umgebung steht in jedem Befehl, die States sind durch die Ordner getrennt, und nur prod hat einen Löschschutz. Die Übernahme braucht etwas mehr Arbeit, aber nur einmal.
+
+### Bestehende Umgebung wird staging
+
+1. Auf dem alten Stand `tofu plan`: No changes, State und Umgebung stimmen überein.
+2. State sichern, ausserhalb des Repositorys.
+3. Die Dateien aus `infra/` ins Modul verschieben, `infra/envs/staging` mit dem Modulaufruf und [`moved.tf`](../infra/envs/staging/moved.tf) anlegen.
+4. `infra/terraform.tfstate` nach `infra/envs/staging/` kopieren, `tofu init` und `tofu plan`.
+5. `tofu apply`, danach nochmals `tofu plan`: No changes.
+
+| `tofu plan` | Ergebnis | warum |
+|---|---|---|
+| ohne `moved` (nur in der Simulation) | 11 to add, 0 to change, 9 to destroy | Für OpenTofu sind `aws_instance.web` und `module.tictactest.aws_instance.web` zwei verschiedene Ressourcen. Die alten Adressen fehlen im Code, also baut es sie ab und die neuen neu: neue IP, leere Buckets |
+| mit `moved` | 2 to add, 4 to change, 0 to destroy | Alle 9 Ressourcen sind nur verschoben, ersetzt wird keine |
+
+| Ressource | Änderung bei der Übernahme |
+|---|---|
+| Instanz, Elastic IP, Security Group | in-place: Tag `Environment = staging`. Bei Instanz und Elastic IP heisst das Tag `Name` jetzt `tictactest-staging` |
+| `config.js` | in-place: dazu `environment: "staging"` für das Banner |
+| Tags der beiden Buckets | neu, je ein `terraform_data.bucket_tags`. Buckets aus der CLI hatten keine Tags |
+| neu erstellt oder ersetzt | nichts. IP, Instanz, Buckets und ihr Inhalt sind dieselben |
+
+**Namen:** Bucket-Namen lassen sich nicht ändern, und die Security Group würde mit einem neuen Präfix ersetzt. Ein Name mit `staging` hiesse neue Buckets und eine neue Adresse des Frontends, und genau das soll die Übernahme verhindern. Darum behält staging seine Namen (`name_prefix = "tictactest"`) und gehört über das Tag `Environment` zu staging. prod heisst `tictactest-prod-…`. In Kauf genommen haben wir nur Änderungen an Tags, die gehen ohne Neubau.
+
+`moved.tf` bleibt im Ordner von staging. Bei einem neuen State, zum Beispiel nach `tofu destroy`, tut es nichts.
+
+### prod
+
+- Dieselben Ressourcen aus dem Modul, im Ordner `infra/envs/prod` mit eigenem State: 12 Ressourcen, 11 aus dem Modul und der Löschschutz.
+- Ein Deployment erstellt weiterhin keine Infrastruktur. Es lädt nur Dateien in die Buckets und startet den Dienst neu.
+- Der Release kam von Hand nach prod, mit den Schritten aus [`deployment.md`](deployment.md#deployment-von-hand). Automatisch nach prod geht es erst mit der Promotion in Auftrag 324-3.
+
+**Löschschutz:** [`loeschschutz.tf`](../infra/envs/prod/loeschschutz.tf) hängt an Instanz, Elastic IP und beiden Buckets. Ein `tofu destroy` oder ein Plan, der eines davon ersetzen würde, bricht mit „Resource instance cannot be destroyed“ ab, bevor etwas passiert. prod absichtlich abbauen: die Datei löschen, dann `tofu destroy`.
+
+### Unterschiede zwischen staging und prod
+
+| Anforderung aus der Matrix | umgesetzt | wie |
+|---|---|---|
+| auf prod kein SSH von aussen | ja, auf beiden | Die Security Group öffnet nur Port 80, Befehle laufen über SSM |
+| Hinweis „STAGING“ im Frontend | ja, ab 1.4.0 | `environment` in `config.js`, die OpenTofu pro Umgebung schreibt. Die Dateien des Frontends sind überall dieselben |
+| prod nicht versehentlich löschbar | ja | Löschschutz, siehe oben |
+| Frontend-Dateien auf prod wiederherstellbar | ja, ohne Versionierung | Alles ausser `config.js` kommt aus dem GitHub-Release, neu deployen dauert unter einer Minute. `config.js` stellt `tofu apply` wieder her. Mit S3-Versionierung ginge es auch, dann entfernt `aws s3 rb --force` beim Abbau aber die alten Versionen nicht, und der Bucket lässt sich nicht löschen |
+| Instanzgrösse pro Umgebung | ja | `instance_type` im Ordner der Umgebung. Beide `t2.micro`: Das Learner Lab erlaubt wenig, und staging soll prod gleichen |
+| keine Debug-Ausgaben und internen Informationen auf prod | nein | TicTacTest hat keine Debug-Ausgaben. nginx nennt aber seine Version im Header. Das abzustellen ändert `user_data` und ersetzt die Instanz |
+
+### Protokoll auf AWS
+
+Durchgeführt am … im AWS Learner Lab.
+
+| Schritt | Ergebnis |
+|---|---|
+| Vorher: `tofu plan` auf dem alten Stand | … |
+| Übernahme: `tofu plan` in `infra/envs/staging` | … |
+| Übernahme: `tofu apply`, danach `tofu plan` | … |
+| Adressen von staging nach der Übernahme | … |
+| prod: `tofu apply`, danach `tofu plan` | … |
+| Release 1.4.0 automatisch nach staging | … |
+| 1.4.0 von Hand nach prod | … |
+| Workflow `environments` | … |
+| Isolation: `tofu destroy` auf staging | … |
+| Isolation: prod während Abbau und Aufbau von staging | … |
+| Isolation: `tofu apply` auf staging | … |
+| staging wieder mit 1.4.0 | … |
+| prod nach dem Isolationstest: `tofu plan` | … |
+| Löschschutz: `tofu plan -destroy` auf prod | … |

@@ -1,0 +1,42 @@
+name: environments
+
+# Auftrag 324-2: zeigt, dass ein Job je nach environment: andere Werte bekommt. Die Variables heissen in beiden
+# Environments gleich, nur ihre Werte unterscheiden sich. Gibt nur Variables aus, nie Secrets.
+# Jeder Lauf erscheint in GitHub als Deployment in dieser Umgebung, obwohl nichts deployt wird.
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Umgebung
+        type: choice
+        options:
+          - staging
+          - prod
+
+permissions: {}
+
+jobs:
+  werte:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    steps:
+      - name: Variables der Umgebung ausgeben
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          REGION: ${{ vars.REGION }}
+          INSTANCE_ID: ${{ vars.INSTANCE_ID }}
+          ARTIFACTS_BUCKET: ${{ vars.ARTIFACTS_BUCKET }}
+          FRONTEND_BUCKET: ${{ vars.FRONTEND_BUCKET }}
+          FRONTEND_URL: ${{ vars.FRONTEND_URL }}
+          WEB_CONSOLE_URL: ${{ vars.WEB_CONSOLE_URL }}
+          VERSION_URL: ${{ vars.VERSION_URL }}
+        run: |
+          {
+            echo "### Variables von $ENVIRONMENT"
+            echo ""
+            echo "| Variable | Wert |"
+            echo "|---|---|"
+            for name in REGION INSTANCE_ID ARTIFACTS_BUCKET FRONTEND_BUCKET FRONTEND_URL WEB_CONSOLE_URL VERSION_URL; do
+              echo "| $name | ${!name:-(leer)} |"
+            done
+          } | tee -a "$GITHUB_STEP_SUMMARY"

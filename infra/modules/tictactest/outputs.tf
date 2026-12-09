@@ -19,7 +19,7 @@ output "version_url" {
 
 output "region" {
   description = "Region aller Ressourcen"
-  value       = var.region
+  value       = data.aws_region.current.region
 }
 
 output "instance_id" {

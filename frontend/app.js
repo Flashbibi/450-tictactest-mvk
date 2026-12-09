@@ -5,6 +5,16 @@ const webConsoleUrl = window.TICTACTEST_CONFIG.webConsoleUrl;
 document.getElementById("terminal").src = webConsoleUrl;
 document.getElementById("terminal-link").href = webConsoleUrl;
 
+// Ausserhalb von prod ein Banner mit dem Namen der Umgebung, damit niemand aus Versehen auf prod testet.
+// Der Name kommt wie die Adresse aus config.js. Das Frontend selbst ist in jeder Umgebung dasselbe.
+const environment = window.TICTACTEST_CONFIG.environment;
+if (environment && environment !== "prod") {
+	const banner = document.getElementById("environment-banner");
+	banner.textContent = environment.toUpperCase();
+	banner.hidden = false;
+	document.title = "[" + environment + "] " + document.title;
+}
+
 showVersion("frontend-version", "version.txt");                          // liegt neben dieser Seite
 showVersion("backend-version", new URL("version.txt", webConsoleUrl));   // liefert nginx vor der Web-Konsole
 

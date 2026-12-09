@@ -1,7 +1,16 @@
-variable "region" {
-  description = "AWS-Region. Das Learner Lab erlaubt nur us-east-1 und us-west-2"
+variable "environment" {
+  description = "Name der Umgebung. Er steht im Tag Name und in config.js, das Frontend zeigt ihn als Banner"
   type        = string
-  default     = "us-east-1"
+
+  validation {
+    condition     = contains(["staging", "prod"], var.environment)
+    error_message = "environment ist staging oder prod."
+  }
+}
+
+variable "name_prefix" {
+  description = "Anfang der Namen, die sich nachträglich nicht ändern lassen: Buckets und Security Group"
+  type        = string
 }
 
 variable "instance_type" {

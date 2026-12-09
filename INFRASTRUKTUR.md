@@ -1,8 +1,10 @@
 # Infrastruktur: TicTacTest auf AWS mit OpenTofu
 
-M324 Webapp, Auftrag 2 · Stand: 24.11.2026
+M324 Webapp, Auftrag 2 · Stand: 24.11.2026, Dateien und Befehle angepasst in Auftrag 324-2 (09.12.2026)
 
 OpenTofu stellt bereit, **wohin und wie** deployt wird: Instanz, Laufzeitumgebung, Dienst, Netzwerk und Hosting fürs Frontend. **Welche Version** läuft, entscheidet allein das Deployment ([`docs/deployment.md`](docs/deployment.md)). Ein neuer Release braucht deshalb weder `tofu apply` noch eine neue Instanz.
+
+Seit Auftrag 324-2 entsteht diese Infrastruktur zweimal, als staging und als prod, aus demselben Modul und mit je eigenem State. Die Entscheidungen unten gelten für beide. Wie es dazu kam, steht in [`docs/environments.md`](docs/environments.md#umsetzung-staging-und-prod-auftrag-324-2).
 
 ## Aufbau
 
@@ -25,22 +27,26 @@ Deployment (von Hand, in Auftrag 3 die Pipeline)
 
 | Datei | Inhalt |
 |---|---|
-| [`infra/main.tf`](infra/main.tf) | Provider AWS, Region, Tag `Project=tictactest` für alle Ressourcen |
-| [`infra/variables.tf`](infra/variables.tf) | Region, Instanztyp, höchstens gleichzeitige Spiele, Version und Prüfsumme von ttyd |
-| [`infra/instance.tf`](infra/instance.tf) | AMI, Instance Profile, Security Group, Instanz, Elastic IP |
-| [`infra/setup.sh.tftpl`](infra/setup.sh.tftpl) | Einrichtung der Instanz beim ersten Start (`user_data`) |
-| [`infra/buckets.tf`](infra/buckets.tf) | privater Artefakt-Bucket und Frontend-Bucket (angelegt mit der AWS CLI, siehe „Buckets im Learner Lab“), Website-Einstellungen, `config.js` |
-| [`infra/outputs.tf`](infra/outputs.tf) | Werte für Benutzer und Pipeline |
-| `infra/.terraform.lock.hcl` | genaue Version und Prüfsummen des AWS-Providers. Gehört ins Repository, damit alle dieselbe Version verwenden |
+| [`infra/modules/tictactest/versions.tf`](infra/modules/tictactest/versions.tf) | Versionen von OpenTofu und Provider, Region und Konto vom Provider der Umgebung |
+| [`infra/modules/tictactest/variables.tf`](infra/modules/tictactest/variables.tf) | Umgebung, Anfang der Namen, Instanztyp, höchstens gleichzeitige Spiele, Version und Prüfsumme von ttyd |
+| [`infra/modules/tictactest/instance.tf`](infra/modules/tictactest/instance.tf) | AMI, Instance Profile, Security Group, Instanz, Elastic IP |
+| [`infra/modules/tictactest/setup.sh.tftpl`](infra/modules/tictactest/setup.sh.tftpl) | Einrichtung der Instanz beim ersten Start (`user_data`) |
+| [`infra/modules/tictactest/buckets.tf`](infra/modules/tictactest/buckets.tf) | privater Artefakt-Bucket und Frontend-Bucket (angelegt mit der AWS CLI, siehe „Buckets im Learner Lab“), ihre Tags, Website-Einstellungen, `config.js` |
+| [`infra/modules/tictactest/outputs.tf`](infra/modules/tictactest/outputs.tf) | Werte für Benutzer und Pipeline |
+| [`infra/envs/staging/`](infra/envs/staging) | `main.tf`: Provider, Tags `Project` und `Environment`, Modulaufruf mit den Werten von staging. `moved.tf`: Übernahme der Umgebung aus Auftrag 2 |
+| [`infra/envs/prod/`](infra/envs/prod) | `main.tf` mit den Werten von prod, `loeschschutz.tf` |
+| `infra/envs/*/.terraform.lock.hcl` | genaue Version und Prüfsummen des AWS-Providers, pro Umgebung. Gehört ins Repository, damit alle dieselbe Version verwenden |
 
-Nicht ins Repository gehören der State (`terraform.tfstate`), der Ordner `.terraform/` mit dem heruntergeladenen Provider und die Zugangsdaten. `.gitignore` schliesst sie aus.
+Nicht ins Repository gehören die States (`infra/envs/*/terraform.tfstate`), die Ordner `.terraform/` mit dem heruntergeladenen Provider und die Zugangsdaten. `.gitignore` schliesst sie aus.
 
 ```bash
-tofu -chdir=infra init       # Provider herunterladen, einmal pro Arbeitsplatz
-tofu -chdir=infra plan       # zeigen, was sich ändern würde
-tofu -chdir=infra apply      # Infrastruktur erstellen oder anpassen
-tofu -chdir=infra output     # Adressen und Namen anzeigen
+tofu -chdir=infra/envs/staging init       # Provider herunterladen, einmal pro Arbeitsplatz und Umgebung
+tofu -chdir=infra/envs/staging plan       # zeigen, was sich ändern würde
+tofu -chdir=infra/envs/staging apply      # Infrastruktur erstellen oder anpassen
+tofu -chdir=infra/envs/staging output     # Adressen und Namen anzeigen
 ```
+
+Für prod dasselbe mit `infra/envs/prod`.
 
 OpenTofu braucht dafür auch die AWS CLI, denn sie legt die beiden Buckets an.
 
@@ -56,7 +62,7 @@ Das Deployment kopiert das JAR eines Releases in einen privaten Bucket. Die Inst
 
 Ein JAR mit rund 7 KB kostet in S3 praktisch nichts.
 
-**Warum das JAR nicht in `user_data` herunterladen?** `user_data` läuft nur beim allerersten Start einer Instanz. Eine Version, die dort steht, wäre eingefroren. Für eine neue Version müsste man `user_data` ändern, also die Infrastruktur, und genau das darf ein Release nicht brauchen. Darum steht in [`setup.sh.tftpl`](infra/setup.sh.tftpl) keine Version, nur die Laufzeitumgebung und der Dienst.
+**Warum das JAR nicht in `user_data` herunterladen?** `user_data` läuft nur beim allerersten Start einer Instanz. Eine Version, die dort steht, wäre eingefroren. Für eine neue Version müsste man `user_data` ändern, also die Infrastruktur, und genau das darf ein Release nicht brauchen. Darum steht in [`setup.sh.tftpl`](infra/modules/tictactest/setup.sh.tftpl) keine Version, nur die Laufzeitumgebung und der Dienst.
 
 **`user_data_replace_on_change = true`:** Ändert sich die Einrichtung, zum Beispiel die Unit des Dienstes, ersetzt OpenTofu die Instanz. Ohne die Option würde OpenTofu nur `user_data` austauschen und die Instanz neu starten. cloud-init führt das Skript aber nicht noch einmal aus: Die Änderung käme nie an, und Konfiguration und Instanz würden still auseinanderlaufen. Dank Elastic IP und Artefakt-Bucket bleiben beim Ersetzen Adresse und Version gleich (Experiment 2 unten).
 
@@ -156,7 +162,7 @@ t2.micro statt t3.micro: Beide haben 1 GB. t2 läuft standardmässig mit festen 
 Keiner der Outputs ist ein Geheimnis, keiner braucht `sensitive = true`. Vertraulich sind dagegen:
 
 - die **AWS-Zugangsdaten** in `~/.aws/credentials`. Im Learner Lab gelten sie nur für eine Session. Sie kommen nie ins Repository und nie auf die Instanz.
-- der **State** `terraform.tfstate`. Er enthält alle Details der Ressourcen, in anderen Projekten oft auch Passwörter. Er liegt nur lokal und nie im Repository. Die Pipeline aus Auftrag 3 braucht ihn nicht: Die Werte, die sie kennen muss, überträgt `scripts/github-variables.sh` als GitHub Variables. Arbeiten mehrere Personen an der Infrastruktur, gehört er an einen gemeinsamen Ort, zum Beispiel in einen S3-Bucket als Backend.
+- der **State** `terraform.tfstate`. Er enthält alle Details der Ressourcen, in anderen Projekten oft auch Passwörter. Er liegt nur lokal und nie im Repository. Die Pipeline aus Auftrag 3 braucht ihn nicht: Die Werte, die sie kennen muss, überträgt `scripts/github-variables.sh` als Variables des GitHub Environments. Arbeiten mehrere Personen an der Infrastruktur, gehört er an einen gemeinsamen Ort, zum Beispiel in einen S3-Bucket als Backend.
 
 ## Kosten im Learner Lab
 
@@ -167,7 +173,7 @@ Keiner der Outputs ist ein Geheimnis, keiner braucht `sensitive = true`. Vertrau
 | EBS-Volume 8 GB | rund 0.64 USD pro Monat | immer |
 | S3 | wenige Cent | praktisch nichts |
 
-Am Ende einer Session stoppt das Learner Lab die Instanz. Was dann noch kostet, sind Elastic IP und Volume, zusammen rund 4 USD im Monat. Wird die Infrastruktur länger nicht gebraucht: `tofu -chdir=infra destroy`. Neu aufbauen und deployen dauert danach rund 10 Minuten.
+Am Ende einer Session stoppt das Learner Lab die Instanz. Was dann noch kostet, sind Elastic IP und Volume, zusammen rund 4 USD im Monat pro Umgebung, mit staging und prod also rund 8 USD. Wird staging länger nicht gebraucht: `tofu -chdir=infra/envs/staging destroy`. prod hat einen Löschschutz (siehe [`docs/environments.md`](docs/environments.md#prod)). Neu aufbauen und deployen dauert danach rund 10 Minuten.
 
 ## Protokoll
 

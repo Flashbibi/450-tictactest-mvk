@@ -17,7 +17,7 @@ data "aws_iam_instance_profile" "lab" {
 }
 
 resource "aws_security_group" "web" {
-  name_prefix = "tictactest-"
+  name_prefix = "${var.name_prefix}-"
   description = "TicTacTest: nur HTTP von aussen"
 
   ingress {
@@ -46,7 +46,7 @@ resource "aws_instance" "web" {
   # Einrichtung beim ersten Start: Java, nginx, ttyd und der Dienst. Keine Version des Spiels.
   user_data = templatefile("${path.module}/setup.sh.tftpl", {
     artifacts_bucket = terraform_data.bucket["artifacts"].output.name
-    region           = var.region
+    region           = data.aws_region.current.region
     max_clients      = var.max_clients
     ttyd_version     = var.ttyd_version
     ttyd_sha256      = var.ttyd_sha256
@@ -57,7 +57,7 @@ resource "aws_instance" "web" {
   user_data_replace_on_change = true
 
   tags = {
-    Name = "tictactest"
+    Name = "tictactest-${var.environment}"
   }
 
   lifecycle {
@@ -71,6 +71,6 @@ resource "aws_eip" "web" {
   domain   = "vpc"
 
   tags = {
-    Name = "tictactest"
+    Name = "tictactest-${var.environment}"
   }
 }
