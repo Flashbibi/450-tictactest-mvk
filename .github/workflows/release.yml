@@ -1,6 +1,7 @@
 name: release
 
-# Ein Release entsteht nur, wenn ein Tag v* gepusht wird, nie bei einem normalen Push auf main. Siehe RELEASE.md
+# Ein Release entsteht nur, wenn ein Tag v* gepusht wird, nie bei einem normalen Push auf main. Siehe RELEASE.md.
+# Das gilt auch für einen Hotfix-Tag auf einem Branch hotfix/... (docs/deployment.md, Hotfix-Weg)
 on:
   push:
     tags:
@@ -14,6 +15,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # mit main, um zu sehen, ob der Tag auf main liegt
 
       - name: Java installieren
         uses: actions/setup-java@v6
@@ -46,6 +49,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=${GITHUB_REF_NAME#v}
+          # "Latest" ist nur ein Release von main. Ein Hotfix-Tag liegt auf einem Branch hotfix/..., sonst würde ein
+          # Hotfix für eine ältere Version auf GitHub als neuester Release angezeigt
+          if git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then latest=true; else latest=false; fi
           {
             echo "Release: TicTacTest $GITHUB_REF_NAME"
             echo ""
@@ -58,45 +64,21 @@ jobs:
             awk -v v="$version" '$1 == "##" { inside = ($2 == v); next } inside' CHANGELOG.md
             echo ""
             echo "Artefakte: tictactest-$version.jar, tictactest-frontend-$version.zip"
+            echo ""
+            echo "Abnahme und Freigabe für prod: Nach dem Deployment auf staging hängen hier der Prüfbericht von staging"
+            echo "(pruefbericht-staging.xml) und das Abnahmeprotokoll (abnahme.md). Ablauf: docs/deployment.md"
           } > notes.md
           gh release create "$GITHUB_REF_NAME" "build/libs/tictactest-$version.jar" "build/tictactest-frontend-$version.zip" \
-            --title "TicTacTest $GITHUB_REF_NAME" --notes-file notes.md
+            --title "TicTacTest $GITHUB_REF_NAME" --notes-file notes.md --latest="$latest"
 
-  # Auftrag 3: Was hat sich seit dem vorherigen Release geändert? Verglichen wird mit dem vorherigen Release-Tag,
-  # nicht mit dem letzten Commit. Regeln in scripts/changes.sh und docs/deployment.md
-  changes:
-    runs-on: ubuntu-latest
+  # Jeder Release geht automatisch nach staging. Was dort deployt wird, entscheidet deploy.yml durch den Vergleich mit
+  # der Version, die auf staging läuft. Nach prod geht es erst nach Abnahme und Freigabe (docs/deployment.md)
+  staging:
+    needs: release
     permissions:
-      contents: read
-    outputs:
-      version: ${{ steps.diff.outputs.version }}
-      backend: ${{ steps.diff.outputs.backend }}
-      frontend: ${{ steps.diff.outputs.frontend }}
-
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0 # die ganze Historie mit allen Tags, sonst findet git describe den vorherigen Release nicht
-
-      - name: Geänderte Teile seit dem vorherigen Release
-        id: diff
-        run: |
-          set -o pipefail # schlägt changes.sh fehl, soll der Job fehlschlagen und nicht still nichts deployen
-          {
-            echo "version=${GITHUB_REF_NAME#v}"
-            scripts/changes.sh "$GITHUB_REF_NAME"
-          } | tee -a "$GITHUB_OUTPUT"
-
-  # Nach dem Release nur die geänderten Teile deployen. Hat sich weder Backend noch Frontend geändert, entfällt der Job.
-  # Der Deploy-Workflow steht in deploy.yml, damit er auch von Hand mit einer beliebigen Version läuft
-  deploy:
-    needs: [release, changes]
-    if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.frontend == 'true'
-    permissions:
-      contents: read
+      contents: write # deploy.yml hängt den Prüfbericht von staging an den Release
     uses: ./.github/workflows/deploy.yml
     with:
-      version: ${{ needs.changes.outputs.version }}
-      backend: ${{ needs.changes.outputs.backend == 'true' }}
-      frontend: ${{ needs.changes.outputs.frontend == 'true' }}
+      version: ${{ github.ref_name }}
+      environment: staging
     secrets: inherit

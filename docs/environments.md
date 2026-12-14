@@ -201,7 +201,7 @@ gitGraph
 
    Danach bekommt staging v1.3.1, also v1.3.0 mit dem Fix, und die Abnahme beginnt neu.
 4. **Zurück nach main:** `hotfix/1.3.1` enthält `hotfix/1.2.1` und kommt per PR in main. Konflikte gibt es bei der Version in `build.gradle` und im CHANGELOG, die löst man von Hand. Vergisst man den Merge, bringt die nächste Promotion von main den Fehler zurück nach prod.
-5. **v1.3.0 ohne Fix nach prod?** Nein, der Fehler käme zurück. Darum v1.3.1: Branch von `v1.3.0`, `hotfix/1.2.1` hineinmergen, neuer Tag. Wir mergen statt cherry-picken. So ist v1.2.1 ein Vorfahre von v1.3.1, und die Pipeline kann vor jeder Promotion prüfen, dass nichts aus prod fehlt: `git merge-base --is-ancestor v1.2.1 v1.3.1`.
+5. **v1.3.0 ohne Fix nach prod?** Nein, der Fehler käme zurück. Darum v1.3.1: Branch von `v1.3.0`, `hotfix/1.2.1` hineinmergen, neuer Tag. Wir mergen statt cherry-picken. So ist v1.2.1 ein Vorfahre von v1.3.1, und die Pipeline kann vor jeder Promotion prüfen, dass nichts aus prod fehlt: `git merge-base --is-ancestor v1.2.1 v1.3.1`. *Umgesetzt in Auftrag 324-3 einfacher:* Der Hotfix-Branch kommt per Merge in `main`, der nächste Release von `main` enthält den Fix und ersetzt v1.3.0. Die Pipeline lässt v1.3.0 nicht mehr nach prod, weil v1.2.1 kein Vorfahre ist (Gate G7).
 6. **Was heute davon ausgeht, dass jeder Tag auf main liegt** (Vermutungen, wir prüfen sie in Auftrag 324-3):
    - `scripts/changes.sh` vergleicht mit dem vorherigen Tag in der Historie. Für v1.2.1 ist das v1.2.0, auf staging läuft aber v1.3.0. staging bekäme nur das Backend 1.2.1 und behielte das Frontend 1.3.0.
    - `gh release create` macht v1.2.1 vielleicht zum „Latest“ Release, obwohl v1.3.0 neuer ist.
@@ -270,11 +270,11 @@ flowchart TD
   E -->|automatisch| F["staging: v1.2.1"]
   F --> G{"Abnahme, Freigabe"}
   G --> H["prod: v1.2.1"]
-  H --> K{"Neuerer Release auf staging?"}
-  K -->|ja| L["hotfix/1.3.1 von v1.3.0, hotfix/1.2.1 hineinmergen, Tag v1.3.1"]
-  K -->|nein| M["Hotfix-Branch per PR in main mergen"]
-  L --> M
+  H --> M["Hotfix-Branch per Merge in main"]
+  M --> N["nächster Release von main mit dem Fix: staging, Abnahme, prod"]
 ```
+
+Umgesetzt in Auftrag 324-3, Schritt für Schritt als Anleitung in [`deployment.md`](deployment.md#hotfix-anleitung-für-den-notfall).
 
 ### Rollback
 

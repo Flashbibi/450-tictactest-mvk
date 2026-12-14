@@ -1,52 +1,105 @@
 name: deploy
 
-# Auftrag 3: bringt einen veröffentlichten Release auf die Infrastruktur aus infra/. Gebaut wird hier nichts, deployt
-# werden die Dateien aus dem GitHub-Release. Die Schritte sind dieselben wie in docs/deployment.md.
-# Seit Auftrag 324-2 immer nach staging (infra/envs/staging). Nach prod geht es erst mit der Promotion (Auftrag 324-3).
+# Bringt einen veröffentlichten Release in eine Umgebung. Gebaut wird hier nichts: Deployt werden die Dateien aus dem
+# GitHub-Release, auf staging wie auf prod dieselben. Ablauf und Gates: docs/deployment.md, TESTKONZEPT.md Abschnitt 12.
 # Zwei Auslöser:
-# - release.yml ruft diesen Workflow nach jedem Release auf, nur für die Teile, die sich seit dem vorherigen Release
-#   geändert haben (scripts/changes.sh)
-# - von Hand über "Run workflow" mit einer Version: deployt Backend und Frontend dieser Version, z.B. für einen Rollback
+# - release.yml ruft diesen Workflow nach jedem Release auf, immer für staging
+# - von Hand über "Run workflow" (Branch main) mit Version und Umgebung. Für prod ist das die Promotion, mit einer
+#   älteren Version der Rollback. prod wartet vorher auf die Gates und auf die Freigabe
+# Pro Umgebung wird nur deployt, was sich gegenüber der Version geändert hat, die dort läuft.
 on:
   workflow_call:
     inputs:
       version:
-        description: Version ohne v, z.B. 1.3.0
+        description: Version, z.B. 1.5.0
         type: string
         required: true
-      backend:
-        type: boolean
-        required: true
-      frontend:
-        type: boolean
+      environment:
+        description: staging oder prod
+        type: string
         required: true
   workflow_dispatch:
     inputs:
       version:
-        description: Version, die deployt werden soll, ohne v (z.B. 1.2.0)
+        description: Version, die deployt werden soll (z.B. 1.5.0)
         type: string
         required: true
+      environment:
+        description: Umgebung
+        type: choice
+        options:
+          - staging
+          - prod
 
 permissions:
-  contents: read # Dateien des Releases herunterladen
+  contents: read
 
 jobs:
-  deploy:
+  # Gates vor prod (TESTKONZEPT.md, G5 und G6). Sie laufen vor der Freigabe: Ist ein Gate rot, fragt GitHub gar nicht
+  # erst nach einer Freigabe. Für staging wird der Job übersprungen
+  gates:
+    if: inputs.environment == 'prod'
     runs-on: ubuntu-latest
-    # Der Job läuft im GitHub Environment staging: vars.* sind die Variables von staging. GitHub zeigt den Lauf
-    # unter Deployments, mit einem Link auf das Frontend
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - name: Gates für prod prüfen
+        run: |
+          VERSION=${VERSION#v}
+          release="https://github.com/$GH_REPO/releases/tag/v$VERSION"
+          fail() { echo "::error::$1"; echo "❌ $1" >> "$GITHUB_STEP_SUMMARY"; exit 1; }
+
+          assets=$(gh release view "v$VERSION" --json assets --jq '.assets[].name') || fail "Release v$VERSION gibt es nicht"
+
+          # Dieselben Dateien wie auf staging: JAR und Frontend-Archiv genau dieses Releases
+          grep -qx "tictactest-$VERSION.jar" <<< "$assets" || fail "v$VERSION hat kein JAR"
+          grep -qx "tictactest-frontend-$VERSION.zip" <<< "$assets" || fail "v$VERSION hat kein Frontend-Archiv"
+
+          # G6: Die letzten Smoke-Tests und Umgebungsprüfungen auf staging waren für genau diese Version grün.
+          # deploy.yml hängt den Bericht nur nach einem grünen Lauf an den Release und entfernt ihn zu Beginn jedes Laufs
+          grep -qx "pruefbericht-staging.xml" <<< "$assets" \
+            || fail "v$VERSION hat auf staging keine grünen Smoke-Tests und Umgebungsprüfungen. Keine Freigabe möglich"
+
+          # G5: Abnahme auf staging. "abgelehnt" sperrt die Version für immer
+          grep -qx "abnahme.md" <<< "$assets" || fail "v$VERSION ist noch nicht abgenommen (scripts/abnahme.sh)"
+          gh release download "v$VERSION" --pattern abnahme.md --output abnahme.md
+          if grep -q "^Ergebnis: abgelehnt" abnahme.md; then
+            fail "v$VERSION wurde bei der Abnahme abgelehnt und kommt nie nach prod"
+          fi
+          grep -q "^Ergebnis: bestanden" abnahme.md || fail "abnahme.md von v$VERSION enthält kein Ergebnis"
+
+          {
+            echo "### Gates für v$VERSION nach prod: bestanden"
+            echo ""
+            echo "Bitte vor der Freigabe ansehen:"
+            echo "- Release mit Abnahmeprotokoll (abnahme.md) und Prüfbericht von staging: $release"
+            echo "- Änderungen: CHANGELOG.md im Release"
+            echo ""
+            echo "Die Freigabe ist das Gate G8. Abgelaufene Learner-Lab-Zugangsdaten vorher erneuern (scripts/github-secrets.sh)."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    needs: gates
+    # gates läuft nur für prod. Für staging ist der Job übersprungen, das genügt
+    if: ${{ !cancelled() && (needs.gates.result == 'success' || needs.gates.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    # Der Job läuft im GitHub Environment der Umgebung: vars.* und die Freigabe für prod kommen von dort
     environment:
-      name: staging
+      name: ${{ inputs.environment }}
       url: ${{ vars.FRONTEND_URL }}
-    # Nie zwei Deployments gleichzeitig: Ein zweites wartet, bis das erste fertig ist
+    # Nie zwei Deployments in dieselbe Umgebung gleichzeitig. staging und prod dürfen parallel laufen
     concurrency:
-      group: deploy
+      group: deploy-${{ inputs.environment }}
       cancel-in-progress: false
+    permissions:
+      contents: write # Prüfbericht von staging an den Release hängen
     env:
       VERSION: ${{ inputs.version }}
-      # Von Hand wird immer beides deployt, nach einem Release nur, was sich geändert hat
-      BACKEND: ${{ github.event_name == 'workflow_dispatch' || inputs.backend }}
-      FRONTEND: ${{ github.event_name == 'workflow_dispatch' || inputs.frontend }}
+      ENVIRONMENT: ${{ inputs.environment }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
       # Die Outputs von OpenTofu als Variables des Environments. Sie sind nicht geheim (siehe docs/deployment.md)
       AWS_DEFAULT_REGION: ${{ vars.REGION }}
       INSTANCE_ID: ${{ vars.INSTANCE_ID }}
@@ -59,16 +112,15 @@ jobs:
     steps:
       - name: Version und Variables prüfen
         run: |
-          echo "VERSION=${VERSION#v}" >> "$GITHUB_ENV" # auch wenn jemand von Hand v1.2.0 eingibt
-          echo "Version ${VERSION#v}, Backend: $BACKEND, Frontend: $FRONTEND"
+          echo "VERSION=${VERSION#v}" >> "$GITHUB_ENV" # auch wenn jemand von Hand v1.5.0 eingibt
           for name in AWS_DEFAULT_REGION INSTANCE_ID ARTIFACTS_BUCKET FRONTEND_BUCKET FRONTEND_URL WEB_CONSOLE_URL VERSION_URL; do
             if [ -z "${!name}" ]; then
-              echo "::error::$name ist im Environment staging leer. Nach tofu apply scripts/github-variables.sh staging ausführen"
+              echo "::error::$name ist im Environment $ENVIRONMENT leer. Nach tofu apply scripts/github-variables.sh $ENVIRONMENT ausführen"
               exit 1
             fi
           done
 
-      # Die AWS-Zugangsdaten bekommen nur die drei Schritte, die AWS brauchen, nicht der ganze Job
+      # Die AWS-Zugangsdaten bekommen nur die Schritte, die AWS brauchen, nicht der ganze Job
       - name: AWS-Zugangsdaten prüfen
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
@@ -77,17 +129,68 @@ jobs:
         run: |
           # Nur prüfen, nichts ausgeben: Die Antwort enthält den Namen des Lab-Benutzers
           if ! aws sts get-caller-identity > /dev/null; then
-            echo "::error::AWS-Zugangsdaten fehlen oder sind abgelaufen. Learner Lab starten, scripts/github-secrets.sh ausführen und diesen Lauf mit 'Re-run jobs' wiederholen"
+            echo "::error::AWS-Zugangsdaten fehlen oder sind abgelaufen. Learner Lab starten, scripts/github-secrets.sh ausführen und diesen Lauf mit 'Re-run failed jobs' wiederholen"
             exit 1
           fi
           echo "AWS-Zugangsdaten gültig"
 
-      - name: Release herunterladen
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Repository mit allen Tags holen
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # alle Tags, für die Änderungserkennung und die Prüfung auf den Vorfahren
+
+      - name: Laufende Version lesen
         run: |
-          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --dir release
-          ls -l release
+          # Was läuft jetzt in dieser Umgebung? Frontend und Backend melden ihre Version selbst. Leer, wenn die Umgebung
+          # neu ist oder nicht antwortet: dann wird alles deployt
+          version_von() { curl -fs --max-time 10 "$1" | grep -xE '[0-9]+\.[0-9]+\.[0-9]+' || true; }
+          running_backend=$(version_von "$VERSION_URL")
+          running_frontend=$(version_von "$FRONTEND_URL/version.txt")
+          echo "RUNNING_BACKEND=$running_backend" >> "$GITHUB_ENV"
+          echo "RUNNING_FRONTEND=$running_frontend" >> "$GITHUB_ENV"
+          echo "Auf $ENVIRONMENT läuft: Backend ${running_backend:-unbekannt}, Frontend ${running_frontend:-unbekannt}"
+
+      - name: Vorfahren prüfen (nur prod)
+        if: env.ENVIRONMENT == 'prod'
+        run: |
+          # G7: Ist die neue Version neuer als die auf prod, muss sie die laufende enthalten. Sonst ginge ein Hotfix
+          # verloren, der nur auf prod und noch nicht auf main ist. Ist sie älter, ist es ein Rollback: erlaubt, die
+          # Version war abgenommen (Gate G5)
+          current=$(printf '%s\n' "$RUNNING_BACKEND" "$RUNNING_FRONTEND" | grep . | sort -V | tail -n 1 || true)
+          if [ -z "$current" ] || [ "$current" = "$VERSION" ]; then
+            echo "Kein Vergleich nötig (läuft: ${current:-nichts})"
+          elif [ "$(printf '%s\n' "$current" "$VERSION" | sort -V | tail -n 1)" = "$VERSION" ]; then
+            if ! git merge-base --is-ancestor "v$current" "v$VERSION"; then
+              echo "::error::v$VERSION enthält v$current nicht, die auf prod läuft. Fehlt ein Hotfix auf main? Nichts wurde deployt"
+              exit 1
+            fi
+            echo "v$VERSION enthält v$current: Promotion"
+          else
+            echo "Rollback von $current auf $VERSION"
+          fi
+
+      - name: Änderungen gegenüber der laufenden Version erkennen
+        run: |
+          backend=$(scripts/changes.sh "v$RUNNING_BACKEND" "v$VERSION" | sed -n 's/^backend=//p')
+          frontend=$(scripts/changes.sh "v$RUNNING_FRONTEND" "v$VERSION" | sed -n 's/^frontend=//p')
+          echo "BACKEND=$backend" >> "$GITHUB_ENV"
+          echo "FRONTEND=$frontend" >> "$GITHUB_ENV"
+          # Was danach laufen muss: die neue Version für die deployten Teile, sonst die bisherige
+          if [ "$backend" = true ]; then echo "EXPECTED_BACKEND=$VERSION"; else echo "EXPECTED_BACKEND=$RUNNING_BACKEND"; fi >> "$GITHUB_ENV"
+          if [ "$frontend" = true ]; then echo "EXPECTED_FRONTEND=$VERSION"; else echo "EXPECTED_FRONTEND=$RUNNING_FRONTEND"; fi >> "$GITHUB_ENV"
+          echo "Backend deployen: $backend, Frontend deployen: $frontend"
+
+      - name: Alten Prüfbericht vom Release entfernen (nur staging)
+        if: env.ENVIRONMENT == 'staging'
+        run: |
+          # Der Bericht am Release heisst: Die letzten Prüfungen auf staging waren grün. Bis dieser Lauf grün ist, gilt
+          # das nicht mehr
+          gh release delete-asset "v$VERSION" pruefbericht-staging.xml --yes 2> /dev/null || true
+
+      - name: Release herunterladen
+        run: |
+          gh release download "v$VERSION" --dir release --pattern "tictactest-*"
+          ( cd release && sha256sum tictactest-* ) | tee checksums.txt
 
       # ---- Backend ----
 
@@ -102,9 +205,9 @@ jobs:
         if: env.BACKEND == 'true'
         run: |
           # Das JAR aus dem Release bekommt eine leere Eingabe. Ein lauffähiges Spiel zeigt das Spielfeld und fragt nach
-          # dem ersten Zug. So fällt ein kaputtes JAR auf, bevor es auf die Instanz kommt
+          # dem ersten Zug. So fällt ein kaputtes JAR auf, bevor es auf die Instanz kommt (Gate G2)
           output=$(echo | timeout 30 java -jar "release/tictactest-$VERSION.jar" 2>&1 || true)
-          head -n 4 <<< "$output" # Spielfeld und Frage, danach endet das Spiel an der leeren Eingabe
+          head -n 4 <<< "$output"
           if ! grep -q "where to put the next" <<< "$output"; then
             echo "::error::Das JAR aus Release v$VERSION startet nicht. Nichts wurde deployt, die bisherige Version läuft weiter"
             exit 1
@@ -130,21 +233,6 @@ jobs:
           aws ssm wait command-executed --command-id "$command_id" --instance-id "$INSTANCE_ID"
           echo "Dienst neu gestartet"
 
-      - name: Version des Backends prüfen
-        if: env.BACKEND == 'true'
-        run: |
-          # Die Instanz muss innerhalb von 60 Sekunden genau die neue Version melden
-          for attempt in $(seq 30); do
-            running=$(curl -fs --max-time 5 "$VERSION_URL" || true)
-            if [ "$running" = "$VERSION" ]; then
-              echo "Backend läuft mit Version $running"
-              exit 0
-            fi
-            sleep 2
-          done
-          echo "::error::$VERSION_URL meldet '$running' statt $VERSION"
-          exit 1
-
       # ---- Frontend ----
 
       - name: Frontend deployen
@@ -155,33 +243,70 @@ jobs:
           AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
         run: |
           unzip -q "release/tictactest-frontend-$VERSION.zip" -d frontend
-          # 1. Alle Dateien hochladen, ausser config.js: Die richtige schreibt OpenTofu mit der Adresse der Instanz
+          # 1. Alle Dateien hochladen, ausser config.js: Die richtige schreibt OpenTofu pro Umgebung
           aws s3 cp --only-show-errors --recursive frontend/ "s3://$FRONTEND_BUCKET/" --exclude config.js --cache-control no-cache
           # 2. Dateien löschen, die es in dieser Version nicht mehr gibt. --exclude schützt config.js auch vor dem Löschen
           aws s3 sync --delete frontend/ "s3://$FRONTEND_BUCKET/" --exclude config.js --cache-control no-cache
 
-      - name: Frontend prüfen
-        if: env.FRONTEND == 'true'
+      # ---- Prüfungen nach dem Deployment (Gates G3 und G4) ----
+
+      - name: Smoke-Tests
+        run: scripts/pruefen.sh smoke "pruefbericht/smoke-$ENVIRONMENT.xml"
+
+      - name: Umgebungsprüfungen
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+        run: scripts/pruefen.sh umgebung "pruefbericht/umgebung-$ENVIRONMENT.xml"
+
+      - name: Prüfbericht als Artifact
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pruefbericht-${{ inputs.environment }}-${{ env.VERSION }}
+          path: |
+            pruefbericht/
+            checksums.txt
+          if-no-files-found: ignore
+
+      - name: Prüfbericht an den Release hängen (nur staging)
+        if: env.ENVIRONMENT == 'staging'
         run: |
-          shown=$(curl -fs --max-time 10 "$FRONTEND_URL/version.txt" || true)
-          if [ "$shown" != "$VERSION" ]; then
-            echo "::error::Das Frontend meldet '$shown' statt $VERSION"
-            exit 1
-          fi
-          if ! curl -fs --max-time 10 "$FRONTEND_URL/config.js" | grep -qF "$WEB_CONSOLE_URL"; then
-            echo "::error::config.js zeigt nicht mehr auf $WEB_CONSOLE_URL"
-            exit 1
-          fi
-          echo "Frontend liefert Version $shown, config.js zeigt weiterhin auf $WEB_CONSOLE_URL"
+          # Nur nach einem grünen Lauf. Der Gate-Job von prod verlangt diesen Bericht (Gate G6)
+          # Beide Berichte in einer JUnit-Datei, ohne ihre eigene XML-Deklaration
+          {
+            echo '<?xml version="1.0" encoding="UTF-8"?>'
+            echo '<testsuites>'
+            grep -hv '^<?xml' pruefbericht/smoke-staging.xml pruefbericht/umgebung-staging.xml
+            echo '</testsuites>'
+          } > pruefbericht-staging.xml
+          gh release upload "v$VERSION" pruefbericht-staging.xml --clobber
 
       - name: Zusammenfassung
+        if: always()
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
         run: |
+          # Die Prüfsumme des JARs, das jetzt im Bucket dieser Umgebung liegt: auf staging und prod dieselbe
+          set -o pipefail
+          deployed=$(aws s3 cp --only-show-errors "s3://$ARTIFACTS_BUCKET/backend/tictactest.jar" - 2> /dev/null | sha256sum | cut -d' ' -f1) \
+            || deployed="nicht lesbar"
           {
-            echo "### Deployment v$VERSION nach staging"
+            echo "### Deployment v$VERSION nach $ENVIRONMENT"
             echo ""
-            echo "| Auslöser | Backend deployt | Frontend deployt |"
-            echo "|---|---|---|"
-            echo "| $GITHUB_EVENT_NAME | $BACKEND | $FRONTEND |"
+            echo "| | vorher | deployt | jetzt erwartet |"
+            echo "|---|---|---|---|"
+            echo "| Backend | ${RUNNING_BACKEND:-–} | ${BACKEND:-–} | ${EXPECTED_BACKEND:-–} |"
+            echo "| Frontend | ${RUNNING_FRONTEND:-–} | ${FRONTEND:-–} | ${EXPECTED_FRONTEND:-–} |"
             echo ""
+            echo "SHA-256 des JARs im Bucket von $ENVIRONMENT: \`${deployed:-–}\`"
+            echo ""
+            echo "SHA-256 der Dateien im Release:"
+            echo '```'
+            cat checksums.txt 2> /dev/null || true
+            echo '```'
             echo "Spielen: $FRONTEND_URL"
           } >> "$GITHUB_STEP_SUMMARY"

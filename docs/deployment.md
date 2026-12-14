@@ -1,49 +1,89 @@
 # Deployment
 
-M324 Webapp, Aufträge 2 und 3, ergänzt in Auftrag 324-2 · Stand: 09.12.2026
+M324 Webapp, Aufträge 2 und 3, ergänzt in den Aufträgen 324-2 und 324-3 · Stand: 14.12.2026
 
 OpenTofu stellt bereit, **wohin** deployt wird: Instanz, Dienst und Buckets (siehe [`INFRASTRUKTUR.md`](../INFRASTRUKTUR.md)). **Welche Version** läuft, bestimmt allein das Deployment. Ein neuer Release braucht deshalb weder `tofu apply` noch eine neue Instanz.
 
 Seit Auftrag 3 deployt eine Pipeline in GitHub Actions jeden Release automatisch, und zwar nur die Teile, die sich geändert haben. Jede veröffentlichte Version lässt sich ausserdem von Hand deployen. Die Schritte der Pipeline sind dieselben wie beim Deployment von Hand aus Auftrag 2, das am Ende dieser Datei steht.
 
-Seit Auftrag 324-2 gibt es zwei Umgebungen, staging und prod (siehe [`environments.md`](environments.md)). Die Pipeline deployt jeden Release nach staging. Nach prod geht es vorerst nur von Hand, automatisch erst mit der Promotion in Auftrag 324-3.
+Seit Auftrag 324-2 gibt es zwei Umgebungen, staging und prod (siehe [`environments.md`](environments.md)). Seit Auftrag 324-3 geht jeder Release automatisch nach staging und erst nach Abnahme, Gates und Freigabe nach prod.
 
-- [Automatisch bei jedem Release](#automatisch-bei-jedem-release)
+- [Ablauf: Release, staging, prod](#ablauf-release-staging-prod)
+- [Promotion nach prod](#promotion-nach-prod)
 - [Secrets-Konzept](#secrets-konzept)
-- [Änderungen zwischen Releases erkennen](#änderungen-zwischen-releases-erkennen)
+- [Änderungen gegenüber der laufenden Version erkennen](#änderungen-gegenüber-der-laufenden-version-erkennen)
 - [Backend deployen](#backend-deployen)
 - [Frontend deployen](#frontend-deployen)
-- [Gezielt eine Version deployen](#gezielt-eine-version-deployen)
-- [Nachweis](#nachweis)
+- [Gezielt eine Version deployen, Rollback](#gezielt-eine-version-deployen-rollback)
+- [Hotfix: Anleitung für den Notfall](#hotfix-anleitung-für-den-notfall)
+- [Nachweis Auftrag 324-3](#nachweis-auftrag-324-3)
+- [Nachweis Auftrag 3](#nachweis-auftrag-3)
 - [Reflexion und Ausblick: Umgebungen und Promotion](#reflexion-und-ausblick-umgebungen-und-promotion)
 - [Deployment von Hand](#deployment-von-hand)
 
-## Automatisch bei jedem Release
+## Ablauf: Release, staging, prod
 
 ```
-git tag v1.3.0 && git push origin v1.3.0
+git tag v1.5.0 && git push origin v1.5.0
   └─ Workflow release (.github/workflows/release.yml)
-       ├─ Job release:  Tests, JAR, Frontend-Archiv, GitHub-Release v1.3.0 (wie bisher)
-       ├─ Job changes:  scripts/changes.sh vergleicht v1.3.0 mit dem vorherigen Release-Tag
-       │                → backend=true|false, frontend=true|false
-       └─ Job deploy:   nur wenn backend oder frontend true ist, ruft deploy.yml auf
-            └─ Workflow deploy (.github/workflows/deploy.yml), im GitHub Environment staging
-                 ├─ Variables und AWS-Zugangsdaten prüfen, Release v1.3.0 herunterladen
-                 ├─ Backend:  Starttest des JARs → JAR in den Artefakt-Bucket → SSM: Dienst neu starten
-                 │            → /version.txt meldet 1.3.0?
-                 └─ Frontend: Archiv in den Frontend-Bucket, ohne config.js → alte Dateien löschen
-                              → version.txt meldet 1.3.0, config.js zeigt noch auf die Instanz?
+       ├─ Job release:  Tests (G1), JAR, Frontend-Archiv, GitHub-Release v1.5.0
+       └─ Job staging:  ruft deploy.yml mit environment=staging auf
+            └─ Workflow deploy (.github/workflows/deploy.yml), Job deploy im Environment staging
+                 ├─ laufende Version von staging lesen, nur die geänderten Teile deployen (Starttest G2)
+                 ├─ Smoke-Tests (G3) und Umgebungsprüfungen (G4), Bericht als Artifact
+                 └─ alles grün: pruefbericht-staging.xml an den Release (G6)
 
-Von Hand: Actions → deploy → Run workflow → Version → deployt Backend und Frontend dieser Version
+Abnahme auf staging (G5): scripts/abnahme.sh 1.5.0 bestanden "…"
+
+Promotion: Actions → deploy → Run workflow (Branch main, Version 1.5.0, Umgebung prod)
+  └─ Workflow deploy
+       ├─ Job gates:   Release vollständig, Prüfbericht von staging (G6), Abnahme bestanden (G5)
+       │               rot: Ende, GitHub fragt gar nicht erst nach einer Freigabe
+       └─ Job deploy im Environment prod: wartet auf die Freigabe (G8)
+            ├─ Vorfahren prüfen (G7), laufende Version von prod lesen, nur die geänderten Teile deployen
+            └─ Smoke-Tests und Umgebungsprüfungen gegen prod, Bericht als Artifact
 ```
+
+Die Gates G1 bis G9 und wer entscheidet, stehen in [`TESTKONZEPT.md`](../TESTKONZEPT.md), Abschnitt 12.
 
 | Regel aus dem Auftrag | So ist sie umgesetzt |
 |---|---|
-| Deployt wird nur bei einem Release, ein Push auf `main` deployt nichts | Nur `release.yml` ruft das Deployment auf, und `release.yml` startet nur bei einem Tag `v*` |
-| Ein Release deployt nur, was sich seit dem letzten Release geändert hat | Job `changes` mit [`scripts/changes.sh`](../scripts/changes.sh), siehe unten |
-| Deployt werden die Artefakte aus dem Release, nicht neu gebaut | `deploy.yml` lädt JAR und Frontend-Archiv mit `gh release download`. Es checkt nicht einmal das Repository aus |
-| Ein Deployment erstellt die Infrastruktur nicht neu | In der Pipeline gibt es kein `tofu`. `tofu apply` läuft weiterhin nur lokal, wenn sich `infra/` ändert |
-| Jede veröffentlichte Version lässt sich erneut deployen | `deploy.yml` hat einen zweiten Auslöser, `workflow_dispatch` mit der Version |
+| Jeder Release wird automatisch auf staging deployt | `release.yml` ruft nach jedem Release `deploy.yml` mit `environment: staging` auf |
+| Ein Push auf `main` deployt nichts | `release.yml` startet nur bei einem Tag `v*`, `deploy.yml` nur von dort oder von Hand |
+| Nach prod gelangt nur, was die Gates bestanden hat | Job `gates` vor der Freigabe, Schritt „Vorfahren prüfen“ nach der Freigabe und vor dem Deployment |
+| prod erhält dieselben Artefakte wie staging, nichts wird neu gebaut | Beide laden JAR und Frontend-Archiv desselben GitHub-Releases mit `gh release download`. Die Zusammenfassung jedes Laufs zeigt die SHA-256 der Dateien und des JARs im Bucket |
+| Pro Umgebung nur, was sich gegenüber der dort laufenden Version geändert hat | Schritt „Änderungen gegenüber der laufenden Version erkennen“, siehe unten |
+| Zwei Deployments in dieselbe Umgebung nicht gleichzeitig | `concurrency: deploy-staging` und `deploy-prod`. Eines nach staging und eines nach prod dürfen parallel laufen |
+| Konfiguration und Secrets pro Umgebung, nichts fest verdrahtet | Adressen, Buckets und Instanz kommen aus den Variables des Environments (`vars.*`), auch für die Prüfungen |
+| Ein Deployment erstellt die Infrastruktur nicht neu | In der Pipeline gibt es kein `tofu`. `tofu apply` läuft nur lokal, wenn sich `infra/` ändert |
+
+## Promotion nach prod
+
+1. **Abnahme auf staging (G5):** die Punkte aus [`TESTKONZEPT.md`](../TESTKONZEPT.md), Abschnitt 12, auf staging prüfen. Dann `scripts/abnahme.sh 1.5.0 bestanden "Bemerkung"` oder `scripts/abnahme.sh 1.5.0 abgelehnt "Grund"`. Das Skript hängt das Protokoll `abnahme.md` an den Release.
+2. **Starten:** *Actions → deploy → Run workflow*, Branch `main`, Version `1.5.0`, Umgebung `prod`. Oder:
+   ```bash
+   gh workflow run deploy.yml --repo Flashbibi/450-tictactest-mvk --ref main -f version=1.5.0 -f environment=prod
+   ```
+3. **Gates:** Der Job `gates` prüft Release, Prüfbericht von staging und Abnahme. Ist eines rot, endet der Lauf, und GitHub fragt nicht nach einer Freigabe.
+4. **Freigabe (G8):** Der Job `deploy` wartet. In der Zusammenfassung des Jobs `gates` steht der Link auf den Release, dort hängen `abnahme.md` und `pruefbericht-staging.xml`. Freigeben unter *Review deployments → prod → Approve and deploy*, im Kommentar zum Beispiel „Abnahme siehe Release v1.5.0“.
+5. **Deployment:** Der Job prüft den Vorfahren (G7), deployt nur die Teile, die sich gegenüber prod geändert haben, und prüft prod mit Smoke-Tests und Umgebungsprüfungen.
+
+### Schutz von prod
+
+[`scripts/github-prod-schutz.sh`](../scripts/github-prod-schutz.sh) richtet das Environment `prod` ein:
+
+- **Required Reviewers:** Linus. Jedes Deployment nach prod wartet, bis er freigibt. In einem Team gäbe eine zweite Person frei, die Option *Prevent self-review* würde das erzwingen.
+- **Deployment branches and tags:** nur `main`. Nach prod startet `deploy.yml` immer von `main` aus. Auch ein Hotfix kommt so nach prod: Sein Tag liegt auf einem Branch `hotfix/…`, nicht auf `main`. Der Workflow läuft trotzdem vom Stand auf `main` und holt die Dateien des Hotfix-Releases über die Version. Ein Release-Lauf auf einem Tag erreicht prod darum nie direkt, und wer `deploy.yml` von einem anderen Branch startet, wird abgewiesen.
+- **Variables und Secrets:** jeder Job verwendet die Variables seines Environments (siehe Secrets-Konzept). Im Workflow steht keine Adresse.
+
+### Abgelaufene Learner-Lab-Zugangsdaten bei der Freigabe
+
+Die Freigabe kann Stunden oder Tage nach dem Deployment auf staging kommen, die Zugangsdaten des Learner Labs gelten aber nur eine Session lang:
+
+- Der Job `gates` braucht kein AWS, er prüft nur den Release. Er läuft auch mit abgelaufenen Zugangsdaten.
+- Der Job `deploy` liest die Secrets erst, wenn er nach der Freigabe startet. **Vor dem Freigeben** darum das Lab starten und `scripts/github-secrets.sh` ausführen, erst dann freigeben.
+- Vergessen? Der Schritt „AWS-Zugangsdaten prüfen“ bricht ab, bevor etwas deployt ist. Secrets erneuern und den Lauf mit *Re-run failed jobs* wiederholen. GitHub verlangt dann die Freigabe nochmals.
+- Ausserhalb des Learner Labs gäbe es das Problem nicht: Mit OIDC holt sich jeder Job beim Start kurzlebige Zugangsdaten selbst (siehe unten).
 
 `release.yml` ruft `deploy.yml` direkt als Job auf (`workflow_call`). Ein eigener Workflow, der auf das Event „Release veröffentlicht“ wartet, würde nie starten. GitHub löst keine weiteren Workflows aus, wenn das Event mit dem `GITHUB_TOKEN` eines anderen Workflows entsteht, und genau so erstellt `release.yml` den Release.
 
@@ -121,9 +161,13 @@ In einem echten Unternehmen speichert man keine AWS-Zugangsdaten in GitHub:
 
 So gibt es kein Secret, das man rotieren muss oder das gestohlen werden kann. Im Learner Lab geht das nicht, weil wir dort weder Identity Provider noch Rollen anlegen dürfen.
 
-## Änderungen zwischen Releases erkennen
+## Änderungen gegenüber der laufenden Version erkennen
 
-[`scripts/changes.sh`](../scripts/changes.sh) vergleicht den neuen Tag mit dem vorherigen Release-Tag. Den vorherigen findet `git describe --tags --abbrev=0 --match 'v*' <Tag>^`. Damit das geht, checkt der Job `changes` die ganze Historie mit allen Tags aus (`fetch-depth: 0`). Danach entscheidet `git diff --name-only <vorher> <Tag>`:
+Seit Auftrag 324-3 vergleicht `deploy.yml` nicht mehr mit dem vorherigen Tag, sondern mit der Version, die **in der Zielumgebung läuft** (Auftrag 324-1, Szenario B). Frontend und Backend melden ihre Version selbst (`FRONTEND_URL/version.txt`, `VERSION_URL`). [`scripts/changes.sh`](../scripts/changes.sh) vergleicht für jeden Teil seine laufende Version mit der neuen: `git diff --name-only v<läuft> v<neu>`. Dafür checkt der Job das Repository mit allen Tags aus (`fetch-depth: 0`). Meldet eine Umgebung keine Version, zum Beispiel nach `tofu apply`, wird alles deployt.
+
+Warum das nötig ist: prod hat 1.5.0, 1.6.0 wird abgelehnt, 1.7.0 kommt. Verglichen mit dem vorherigen Tag 1.6.0 fehlten auf prod die Änderungen aus 1.6.0. Verglichen mit 1.5.0, was auf prod läuft, kommen sie mit. Ebenso bei einem Hotfix: Auf staging läuft 1.8.0, der Hotfix 1.7.1 kommt vom Tag v1.7.0. Der vorherige Tag in seiner Historie wäre v1.7.0, auf staging läuft aber 1.8.0.
+
+Welche Pfade zu welchem Teil gehören:
 
 | Pfad | zählt zu | Warum |
 |---|---|---|
@@ -139,13 +183,11 @@ So gibt es kein Secret, das man rotieren muss oder das gestohlen werden kann. Im
 
 Weil die Versionsnummer allein nichts auslöst, können Frontend und Backend verschiedene Versionen zeigen: Nach einem Release, der nur das Frontend ändert, steht unten zum Beispiel „Frontend 1.2.1 · Backend 1.2.0“.
 
-**Warum mit dem vorherigen Release-Tag und nicht mit dem letzten Commit?** Ein Release fasst alle Commits seit dem letzten Release zusammen. Ändert ein früherer Commit das Backend und der letzte nur die Doku, würde der Vergleich mit dem letzten Commit die Änderung am Backend übersehen. In der Umgebung läuft der vorherige Release, also ist genau der Unterschied zwischen den beiden Releases neu.
-
-**Allererster Release:** Es gibt keinen vorherigen Tag, also wird beides deployt.
+**Warum nicht mit dem letzten Commit?** Ein Release fasst alle Commits seit dem letzten Release zusammen. Ändert ein früherer Commit das Backend und der letzte nur die Doku, würde der Vergleich mit dem letzten Commit die Änderung am Backend übersehen.
 
 **Warum der `paths`-Filter von GitHub Actions nicht hilft:** Bei einem Push von Tags wertet GitHub `paths` gar nicht aus. Ausserdem vergleicht `paths` nur die Commits dieses einen Pushs, nicht die beiden Releases. Und er kann nur den ganzen Workflow starten oder auslassen, nicht pro Teil entscheiden.
 
-Geprüft mit den bisherigen Releases:
+Geprüft in Auftrag 3, damals noch mit dem vorherigen Release-Tag:
 
 | Release | vorheriger Release | geändert | Ergebnis |
 |---|---|---|---|
@@ -161,9 +203,9 @@ Wenn sich das Backend geändert hat:
 
 1. **Starttest:** Das JAR aus dem Release bekommt eine leere Eingabe. Ein lauffähiges Spiel zeigt das Spielfeld und fragt nach dem ersten Zug. Fehlt diese Frage, bricht der Workflow ab, bevor das JAR auf die Instanz kommt.
 2. **Deployen:** JAR und `version.txt` in den privaten Artefakt-Bucket, dann über SSM `systemctl restart tictactest`. Der Dienst holt beides vor dem Start (`ExecStartPre`). Die Instanz bleibt dieselbe.
-3. **Versionsprüfung:** Die Pipeline fragt `VERSION_URL` alle 2 Sekunden ab. Meldet die Instanz nach 60 Sekunden nicht genau die neue Version, schlägt der Workflow fehl.
+3. **Smoke-Tests:** [`scripts/pruefen.sh`](../scripts/pruefen.sh) fragt `VERSION_URL` und die Web-Konsole alle 2 Sekunden ab. Melden sie nach 60 Sekunden nicht die erwartete Version, schlägt der Workflow fehl.
 
-**Nie zwei Deployments gleichzeitig:** Der Job steht in der `concurrency`-Gruppe `deploy`. Ein zweites Deployment wartet, bis das erste fertig ist (`cancel-in-progress: false`). GitHub hält pro Gruppe höchstens ein wartendes Deployment. Kommt ein drittes dazu, ersetzt es das wartende.
+**Nie zwei Deployments in dieselbe Umgebung gleichzeitig:** Der Job steht in der `concurrency`-Gruppe `deploy-staging` oder `deploy-prod`. Ein zweites Deployment in dieselbe Umgebung wartet, bis das erste fertig ist (`cancel-in-progress: false`). GitHub hält pro Gruppe höchstens ein wartendes Deployment. Kommt ein drittes dazu, ersetzt es das wartende.
 
 **Was passiert mit Spielern, die gerade eine Partie spielen?** Der Neustart beendet ttyd und alle Java-Prozesse. Die Partie bricht ab, im Browser erscheint „Press ⏎ to Reconnect“, Enter startet ein neues Spiel mit der neuen Version. Verhindern könnte man das, umgesetzt ist es nicht:
 
@@ -179,7 +221,7 @@ Wenn sich das Frontend geändert hat:
 
 1. Das Archiv aus dem Release entpacken.
 2. `aws s3 cp --recursive … --exclude config.js` lädt alle Dateien hoch. Danach löscht `aws s3 sync --delete … --exclude config.js` alle Dateien, die es in dieser Version nicht mehr gibt. `sync` allein reicht nicht, weil es nur Grösse und Datum vergleicht: `version.txt` ist bei 1.3.0 und 1.2.0 gleich gross, und bei einem Rollback hätte die ältere Datei auch das ältere Datum.
-3. Die Pipeline prüft, dass `FRONTEND_URL/version.txt` die neue Version liefert und `config.js` noch auf `WEB_CONSOLE_URL` zeigt.
+3. Die Smoke-Tests prüfen, dass `FRONTEND_URL/version.txt` die neue Version liefert. Die Umgebungsprüfungen prüfen, dass `config.js` noch auf `WEB_CONSOLE_URL` zeigt und die Umgebung nennt.
 
 **Was passiert, wenn das Frontend-Deployment die Konfiguration aus der Infrastruktur löscht?** Ohne `config.js` kennt das Frontend die Adresse der Web-Konsole nicht. Die Seite lädt, aber `app.js` bricht ab: kein Terminal, keine Versionen. Überschreibt das Deployment `config.js` mit der aus dem Archiv, zeigt sie auf `localhost`, und für Besucher bleibt das Terminal leer. So ist das verhindert:
 
@@ -187,21 +229,75 @@ Wenn sich das Frontend geändert hat:
 - Die Prüfung in Schritt 3 macht den Workflow rot, falls `config.js` trotzdem fehlt oder falsch ist.
 - `config.js` gehört OpenTofu. Ein `tofu apply` würde sie wiederherstellen, weil `tofu plan` jede Abweichung zeigt.
 
-## Gezielt eine Version deployen
+## Gezielt eine Version deployen, Rollback
 
-Auf GitHub unter *Actions → deploy → Run workflow* die Version eingeben, zum Beispiel `1.2.0`. Oder auf der Kommandozeile:
+Auf GitHub unter *Actions → deploy → Run workflow*, Branch `main`, die Version und die Umgebung wählen. Oder auf der Kommandozeile:
 
 ```bash
-gh workflow run deploy --repo Flashbibi/450-tictactest-mvk -f version=1.2.0
+gh workflow run deploy.yml --repo Flashbibi/450-tictactest-mvk --ref main -f version=1.5.0 -f environment=staging
 ```
 
-Deployt werden Backend und Frontend dieser Version nach staging, mit denselben Prüfungen wie nach einem Release. Das braucht man in drei Fällen:
+Deployt werden die Teile, die sich gegenüber der laufenden Version der Umgebung unterscheiden, mit denselben Prüfungen wie nach einem Release. Für prod gelten dieselben Gates und dieselbe Freigabe wie bei der Promotion: Eine abgelehnte oder auf staging nicht grün geprüfte Version kommt auch von Hand nicht nach prod. Das braucht man in drei Fällen:
 
-- **Rollback:** Läuft 1.3.0 und ist kaputt, deployt man 1.2.0. Danach zeigt das Frontend 1.2.0.
-- **Kaputter Release:** Startet das JAR nicht, bricht der Starttest ab, bevor etwas deployt ist. Die bisherige Version läuft ohne Unterbruch weiter. Repariert wird mit einem neuen Release. Ist ein Fehler erst nach dem Deployment aufgefallen, deployt man die letzte funktionierende Version von Hand, ein Lauf dauert rund eine Minute.
-- **Nach `tofu destroy` und `tofu apply`:** Die Buckets sind leer, und Instanz und Elastic IP sind neu. In GitHub ändern sich `INSTANCE_ID`, `WEB_CONSOLE_URL` und `VERSION_URL`, also `scripts/github-variables.sh staging` ausführen. Bucket-Namen und `FRONTEND_URL` bleiben dank der Konto-ID gleich. Danach die aktuelle Version von Hand deployen.
+- **Rollback auf prod:** Kam der Fehler mit dem neuen Release, und lief die Version davor ohne ihn, deployt man die Version, die vorher auf prod lief, mit Umgebung `prod`. Sie ist älter, darum lässt G7 sie zu. Abgenommen und freigegeben werden muss sie trotzdem (G5, G8). Wann Rollback und wann Hotfix: [`environments.md`](environments.md), Szenario D.
+- **Kaputter Release:** Startet das JAR nicht, bricht der Starttest ab, bevor etwas deployt ist. Die bisherige Version läuft ohne Unterbruch weiter. Repariert wird mit einem neuen Release.
+- **Nach `tofu destroy` und `tofu apply`:** Die Buckets sind leer, und Instanz und Elastic IP sind neu. In GitHub ändern sich `INSTANCE_ID`, `WEB_CONSOLE_URL` und `VERSION_URL`, also `scripts/github-variables.sh <Umgebung>` ausführen. Danach die aktuelle Version von Hand deployen. Die Umgebung meldet keine Version, also wird alles deployt.
 
-## Nachweis
+## Hotfix: Anleitung für den Notfall
+
+Auf prod läuft eine Version mit einem dringenden Fehler, auf staging ist vielleicht gerade ein neuerer Release in der Abnahme, und auf `main` liegen unfertige Commits. Der Fix soll nach prod, ohne etwas davon mitzunehmen (Konzept: [`environments.md`](environments.md), Szenario C). Beispiel: auf prod läuft 1.7.0.
+
+1. **Version auf prod lesen:**
+   ```bash
+   curl -s http://<IP von prod>/version.txt          # zum Beispiel 1.7.0, Adresse im README
+   ```
+2. **Hotfix-Branch vom Tag in prod** (Patch-Version, SemVer):
+   ```bash
+   git fetch --tags
+   git switch -c hotfix/1.7.1 v1.7.0
+   ```
+3. **Regressionstest zuerst:** einen Test schreiben, der den Fehler zeigt. Committen und pushen. Die CI (`build.yml`) läuft auf jedem Branch und muss jetzt **rot** sein. So ist bewiesen, dass der Test den Fehler findet.
+4. **Fix:** den Fehler beheben, in `build.gradle` die Version auf `1.7.1`, in `CHANGELOG.md` einen Abschnitt `## 1.7.1 - <Datum>` direkt über 1.7.0. Committen und pushen, die CI muss **grün** sein.
+5. **Release:**
+   ```bash
+   git tag -a v1.7.1 -m "Release v1.7.1"
+   git push origin v1.7.1
+   ```
+   `release.yml` baut den Release auch, wenn der Tag nicht auf `main` liegt, und deployt ihn automatisch nach staging. Der Release in Abnahme wird dort vorübergehend ersetzt. Auf GitHub bleibt der neueste Release von `main` „Latest“.
+6. **Abnahme auf staging:** wie immer, dazu den Fehler gezielt nachstellen. Dann `scripts/abnahme.sh 1.7.1 bestanden "…"`.
+7. **Promotion:** *Actions → deploy → Run workflow*, Branch `main`, Version `1.7.1`, Umgebung `prod`, dann freigeben. G7 lässt 1.7.1 zu, weil v1.7.0 ein Vorfahre ist. Deployt wird nur, was sich gegenüber 1.7.0 geändert hat.
+8. **Fix zurück nach `main`, per Merge, nie per Cherry-Pick:**
+   ```bash
+   git switch main && git pull
+   git merge --no-ff hotfix/1.7.1
+   ```
+   Konflikte: In `build.gradle` die Version von `main` behalten, in `CHANGELOG.md` beide Abschnitte behalten (neueste Version oben). Nur durch den Merge ist v1.7.1 ein Vorfahre der nächsten Releases. Ohne ihn lehnt G7 jede neue Version für prod ab, weil der Fix sonst wieder verloren ginge.
+9. **Nächster Release von `main`:** Er enthält den Fix und kommt automatisch nach staging. Danach hat staging wieder einen neueren Stand als vor dem Hotfix. Der Release, der vorher in Abnahme war, enthält den Fix nicht und kommt nicht mehr nach prod: G7 weist ihn ab.
+
+**Was wir aus Auftrag 324-1 vermutet haben und was stimmt:**
+
+| Frage | Ergebnis |
+|---|---|
+| Erzeugt `release.yml` einen Release, wenn der Tag nicht auf `main` liegt? | Ja. Der Workflow startet bei jedem Tag `v*`, egal auf welchem Branch. Er prüft Version und CHANGELOG auf dem Commit des Tags, beide stimmen auf dem Hotfix-Branch |
+| Mit welchem Tag vergleicht die Änderungserkennung? | Früher mit dem vorherigen Tag in der Historie, beim Hotfix v1.7.1 also v1.7.0. Für prod stimmte das zufällig, für staging mit 1.8.0 nicht. Jetzt wird mit der Version verglichen, die in der Umgebung läuft |
+| Welcher Release ist danach „Latest“? Spielt das eine Rolle? | Ohne Angabe entscheidet GitHub selbst, nach Datum und Version. Damit ein Hotfix für eine ältere Version nie als neuester Release erscheint, setzt `release.yml` jetzt `--latest=false` für jeden Tag, der nicht auf `main` liegt. Nach dem Hotfix bleibt 1.8.0 „Latest“ (Nachweis Fall 4). Für das Deployment spielt es keine Rolle: Die Instanz holt beim Neustart das JAR aus dem eigenen Artefakt-Bucket, nicht den Latest-Release |
+| Was steht im Changelog? | Auf dem Hotfix-Branch steht 1.7.1 direkt über 1.7.0, 1.8.0 fehlt dort. Der Release 1.7.1 bekommt seine Notizen aus diesem Abschnitt. Nach dem Merge stehen auf `main` alle Versionen, die neueste oben |
+
+## Nachweis Auftrag 324-3
+
+Durchgeführt am … im AWS Learner Lab. Uhrzeiten in UTC, die Links führen zu den Läufen auf GitHub Actions. Versionen als Backend/Frontend.
+
+| Fall | Läufe | staging vorher → nachher | prod vorher → nachher | Ergebnis |
+|---|---|---|---|---|
+| 1. Normale Promotion (1.5.0) | … | … | … | … |
+| 2. Abgelehnt (1.6.0) und Überspringen (1.7.0) | … | … | … | … |
+| 3. Fehlgeschlagenes Gate (1.8.0) | … | … | … | … |
+| 4. Hotfix (1.7.1), Fix im nächsten Release (1.9.0) | … | … | … | … |
+| 5. Rollback auf prod (1.9.0 → 1.7.1) | … | … | … | … |
+
+Einrichtung: …
+
+## Nachweis Auftrag 3
 
 Durchgeführt am 25.11.2026 im AWS Learner Lab. Die Links führen zu den Läufen auf GitHub Actions, Uhrzeiten in UTC.
 

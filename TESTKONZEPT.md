@@ -1,6 +1,6 @@
 # Testkonzept – TicTacToe (M450)
 
-Stand: 26.10.2026 · Repository: <https://github.com/Flashbibi/450-tictactest-mvk>
+Stand: 14.12.2026 (Abschnitt 12 neu in Auftrag 324-3) · Repository: <https://github.com/Flashbibi/450-tictactest-mvk>
 
 ## 1. Zweck und Geltungsbereich
 
@@ -208,3 +208,32 @@ Ein Stand gilt als abgenommen, wenn:
 | Thema | Warum offen |
 |---|---|
 | Ungültige Eingaben beenden das Spiel (Fehler F2, Abschnitt 9) | erneut nachzufragen hiesse, den Originalcode umzubauen. Der Originalcode soll aber nicht wesentlich verändert werden |
+
+## 12. Gates für die Promotion nach prod
+
+Ergänzt in Auftrag 324-3. Ein Release geht automatisch nach staging, nach prod nur, wenn er alle Gates bestanden hat. Ablauf: [`docs/deployment.md`](docs/deployment.md#ablauf-release-staging-prod).
+
+| Gate | Übergang | Bedingung | entscheidet | Umsetzung in der Pipeline |
+|---|---|---|---|---|
+| G1 Tests | Commit → Release | `./gradlew check` grün: Unit-Tests, End-to-End-Tests, 90 % Branch Coverage. Im Pull Request dazu: Coverage nicht tiefer als `main` | automatisch | **technisch:** `build.yml` bei jedem Push, `coverage-gate.yml` im PR, `release.yml` führt `./gradlew check` vor dem Bauen aus. Ohne grüne Tests entsteht kein Release |
+| G2 Starttest | Release → Umgebung | das JAR startet und fragt nach dem ersten Zug | automatisch | **technisch:** `deploy.yml`, Schritt „Starttest des JARs“, vor dem Hochladen |
+| G3 Smoke-Tests | nach jedem Deployment | Frontend erreichbar und mit Anzeige der Version, Web-Konsole erreichbar, Frontend und Backend melden die erwartete Version | automatisch | **technisch:** `deploy.yml`, Schritt „Smoke-Tests“ (`scripts/pruefen.sh smoke`). Ein Fehler macht den Lauf rot |
+| G4 Umgebungsprüfungen | nach jedem Deployment | die Umgebung hält die Matrix aus `docs/environments.md`: `config.js` gehört zur Umgebung, kein SSH von aussen, Artefakt-Bucket privat, Tags `Environment` | automatisch | **technisch:** `deploy.yml`, Schritt „Umgebungsprüfungen“ (`scripts/pruefen.sh umgebung`). Bericht als Artifact `pruefbericht-<Umgebung>-<Version>` |
+| G5 Abnahme auf staging | staging → prod | die Punkte unten sind erfüllt, Ergebnis „bestanden“ | Tester (Linus) | Die Prüfung selbst ist **organisatorisch**. **Technisch:** `scripts/abnahme.sh` hängt `abnahme.md` an den Release, der Job `gates` in `deploy.yml` verlangt „bestanden“. „abgelehnt“ sperrt die Version für immer, auch für ein Deployment von Hand |
+| G6 staging grün | staging → prod | die letzten Smoke-Tests und Umgebungsprüfungen auf staging waren für genau diese Version grün | automatisch | **technisch:** `deploy.yml` hängt `pruefbericht-staging.xml` nur nach einem grünen Lauf an den Release und entfernt ihn zu Beginn jedes Laufs auf staging. Der Job `gates` verlangt ihn |
+| G7 kein Fix verloren | staging → prod | die Version auf prod ist ein Vorfahre der neuen. Ausnahme: Rollback auf eine ältere Version | automatisch | **technisch:** `deploy.yml`, Schritt „Vorfahren prüfen“, nach der Freigabe und vor dem Deployment (`git merge-base --is-ancestor`) |
+| G8 Freigabe | staging → prod | freigeben darf, wer Abnahmeprotokoll und Prüfbericht gesehen hat | Required Reviewer (Linus) | **technisch:** Environment `prod` mit Required Reviewers, nur von `main` aus (`scripts/github-prod-schutz.sh`). Dass das Protokoll gelesen wird, ist **organisatorisch** |
+| G9 Rollback | prod → ältere Version | nur auf eine abgenommene Version und nur mit Freigabe, wenn der Fehler mit dem neuen Release kam (`docs/environments.md`, Szenario D) | Linus | **technisch:** dieselben Gates G5, G6 und G8 wie die Promotion, G7 lässt ältere Versionen zu. Ob Rollback oder Hotfix, entscheidet Linus (**organisatorisch**) |
+
+**Abnahme auf staging (G5).** Der Tester prüft auf staging:
+
+1. Frontend und Backend zeigen die Versionen aus der Zusammenfassung des Laufs auf staging (Spalte „jetzt erwartet“). Deployt wird nur, was sich geändert hat, ein Teil kann deshalb noch die vorherige Version zeigen.
+2. Oben steht das Banner „STAGING“.
+3. Eine Partie gespielt, der Sieger stimmt.
+4. Die Änderungen aus dem CHANGELOG sind sichtbar und wie erwartet.
+
+Danach hält er das Ergebnis fest: `scripts/abnahme.sh <Version> bestanden "Bemerkung"` oder `… abgelehnt "Grund"`.
+
+**Abgelehnte Releases.** Ein abgelehnter Release kommt nie nach prod, auch nicht von Hand. Der Fix kommt mit einem neuen Release. Weil die Pipeline mit der Version auf prod vergleicht, bekommt prod mit dem nächsten freigegebenen Release alle Änderungen seit seiner laufenden Version.
+
+**Freigabe.** Im Projekt testet und gibt dieselbe Person frei. In einem Team gäbe eine zweite Person frei, die Option *Prevent self-review* am Environment würde das erzwingen.

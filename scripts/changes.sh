@@ -1,24 +1,23 @@
 #!/usr/bin/env bash
-# Welche Teile haben sich seit dem vorherigen Release geändert? Verglichen wird der Tag mit dem vorherigen Release-Tag,
-# nicht mit dem letzten Commit. Ausgabe im Format für $GITHUB_OUTPUT, zum Beispiel:
-#   previous=v1.2.0
+# Welche Teile unterscheiden sich zwischen dem Release, der in einer Umgebung läuft, und dem Release, der kommt?
+# Seit Auftrag 324-3 wird mit der Version verglichen, die in der Zielumgebung läuft, nicht mehr mit dem vorherigen
+# Tag (Auftrag 324-1, Szenario B). Ausgabe im Format für $GITHUB_OUTPUT, zum Beispiel:
 #   backend=false
 #   frontend=true
-# Aufruf: scripts/changes.sh v1.3.0 (braucht die ganze Git-Historie mit allen Tags)
+# Aufruf: scripts/changes.sh v1.5.0 v1.7.0   (läuft dort, wird deployt; braucht alle Tags)
+# Ist die laufende Version leer oder kein Tag (neue Umgebung, version.txt fehlt, "dev"): alles deployen.
 set -euo pipefail
 
-tag=$1
+from=${1:-}
+to=$2
 
-# Der neueste Release-Tag vor diesem Tag. Gibt es keinen, ist das der allererste Release: alles deployen
-previous=$(git describe --tags --abbrev=0 --match 'v*' "$tag^" 2>/dev/null || true)
-if [ -z "$previous" ]; then
-  echo "previous="
+if [ -z "$from" ] || ! git rev-parse -q --verify "refs/tags/$from" > /dev/null; then
   echo "backend=true"
   echo "frontend=true"
   exit 0
 fi
 
-files=$(git diff --name-only "$previous" "$tag")
+files=$(git diff --name-only "$from" "$to")
 backend=false
 frontend=false
 
@@ -29,7 +28,7 @@ fi
 
 # build.gradle ändert sich bei jedem Release, weil dort die Versionsnummer steht. Die neue Nummer allein ist keine
 # Änderung am Backend. Zählt nur, wenn sich in build.gradle noch eine andere Zeile geändert hat
-if git diff -U0 "$previous" "$tag" -- build.gradle | grep -E '^[+-]' | grep -vE '^(\+\+\+|---) ' | grep -vqE "^[+-]version = '"; then
+if git diff -U0 "$from" "$to" -- build.gradle | grep -E '^[+-]' | grep -vE '^(\+\+\+|---) ' | grep -vqE "^[+-]version = '"; then
   backend=true
 fi
 
@@ -39,6 +38,5 @@ if grep -q '^frontend/' <<< "$files"; then
 fi
 
 # Alles andere ändert am Spiel nichts: Tests, Dokumentation, Workflows, infra/, webkonsole/, DevContainer
-echo "previous=$previous"
 echo "backend=$backend"
 echo "frontend=$frontend"
