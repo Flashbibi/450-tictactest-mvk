@@ -2,6 +2,11 @@
 
 Alle wichtigen Änderungen an TicTacTest, die neueste Version zuoberst. Wie die Versionsnummer entsteht, steht in [`RELEASE.md`](RELEASE.md).
 
+## 1.5.0 - 2026-12-14
+
+### Added
+- Frontend: Unten auf der Seite steht neben den Versionen auch die Umgebung, zum Beispiel „Umgebung prod“
+
 ## 1.4.0 - 2026-12-09
 
 ### Added

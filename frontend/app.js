@@ -15,6 +15,8 @@ if (environment && environment !== "prod") {
 	document.title = "[" + environment + "] " + document.title;
 }
 
+document.getElementById("environment-name").textContent = environment || "unbekannt";
+
 showVersion("frontend-version", "version.txt");                          // liegt neben dieser Seite
 showVersion("backend-version", new URL("version.txt", webConsoleUrl));   // liefert nginx vor der Web-Konsole
 
