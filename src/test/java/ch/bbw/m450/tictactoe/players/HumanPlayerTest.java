@@ -38,15 +38,38 @@ class HumanPlayerTest implements WithAssertions {
 				.containsExactly("X  1  2  ", "3  O  5  ", "6  7  8  ", "where to put the next CROSS? (0-8): ");
 	}
 
+	/** Regressionstest für Fehler F2: Text statt einer Zahl beendete früher das ganze Spiel. */
 	@Test
-	@StdIo("vier")
-	void crashesOnInputThatIsNotANumber() {
+	@StdIo({ "vier", "4" })
+	void asksAgainOnInputThatIsNotANumber(StdOut out) {
 		var human = new HumanPlayer();
-		var board = boardOf("... ... ...");
 
-		assertThatThrownBy(() -> human.play(board, Stone.CROSS))
-				.isInstanceOf(NumberFormatException.class)
-				.hasMessageContaining("vier");
+		var move = human.play(boardOf("... ... ..."), Stone.CROSS);
+
+		assertThat(move).isEqualTo(4);
+		assertThat(out.capturedString()).contains("please type the number of a free field (0-8): ");
+	}
+
+	/** Regressionstest für Fehler F2: Ein Feld ausserhalb des Bretts beendete früher das ganze Spiel. */
+	@Test
+	@StdIo({ "9", "8" })
+	void asksAgainOnAFieldOutsideTheBoard() {
+		var human = new HumanPlayer();
+
+		var move = human.play(boardOf("... ... ..."), Stone.CROSS);
+
+		assertThat(move).isEqualTo(8);
+	}
+
+	/** Regressionstest für Fehler F2: Ein besetztes Feld beendete früher das ganze Spiel. */
+	@Test
+	@StdIo({ "0", "1" })
+	void asksAgainOnAFieldThatIsTaken() {
+		var human = new HumanPlayer();
+
+		var move = human.play(boardOf("O.. ... ..."), Stone.CROSS);
+
+		assertThat(move).isEqualTo(1);
 	}
 
 	/**
