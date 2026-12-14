@@ -59,41 +59,45 @@ class TicTacToeE2ETest implements WithAssertions {
 
 	// ---- ungültige und böswillige Eingaben ----
 
-	// E2E-04
+	// E2E-04, Regressionstest für Fehler F2: Das Spiel fragt nochmals, X gewinnt danach mit 3, 4, 5
 	@Test
-	@StdIo("vier")
-	void stopsOnTextInsteadOfANumber() {
-		assertThatThrownBy(() -> TicTacToeMain.main(NO_ARGS))
-				.isInstanceOf(NumberFormatException.class);
+	@StdIo({ "vier", "3", "4", "5" })
+	void asksAgainOnTextInsteadOfANumber(StdOut out) {
+		TicTacToeMain.main(NO_ARGS);
+
+		assertThat(out.capturedString())
+				.endsWith(TicTacToeMain.toString(boardOf("OO. XXX ...")) + "...and the winner is: CROSS" + System.lineSeparator());
 	}
 
-	// E2E-05
+	// E2E-05, Regressionstest für Fehler F2
 	@Test
-	@StdIo("9")
-	void stopsOnAFieldOutsideTheBoard() {
-		assertThatThrownBy(() -> TicTacToeMain.main(NO_ARGS))
-				.isInstanceOf(IllegalStateException.class)
-				.hasMessage("cannot play to position 9");
+	@StdIo({ "9", "3", "4", "5" })
+	void asksAgainOnAFieldOutsideTheBoard(StdOut out) {
+		TicTacToeMain.main(NO_ARGS);
+
+		assertThat(out.capturedString())
+				.endsWith(TicTacToeMain.toString(boardOf("OO. XXX ...")) + "...and the winner is: CROSS" + System.lineSeparator());
 	}
 
-	// E2E-06
+	// E2E-06, Regressionstest für Fehler F2
 	@Test
-	@StdIo({ "4", "0" })
-	void stopsOnAFieldThatIsTaken() {
-		// nach dem ersten Zug hat der GreedyPlayer Feld 0 genommen
-		assertThatThrownBy(() -> TicTacToeMain.main(NO_ARGS))
-				.isInstanceOf(IllegalStateException.class)
-				.hasMessage("cannot play to position 0");
+	@StdIo({ "4", "0", "3", "5" })
+	void asksAgainOnAFieldThatIsTaken(StdOut out) {
+		// nach dem ersten Zug hat der GreedyPlayer Feld 0 genommen, danach nimmt er Feld 1
+		TicTacToeMain.main(NO_ARGS);
+
+		assertThat(out.capturedString())
+				.endsWith(TicTacToeMain.toString(boardOf("OO. XXX ...")) + "...and the winner is: CROSS" + System.lineSeparator());
 	}
 
 	// E2E-07
 	@Test
-	@StdIo("\033[2J")
+	@StdIo({ "\033[2J", "3", "4", "5" })
 	void doesNotPrintTerminalControlCharacters(StdOut out) {
 		// ESC[2J würde das Terminal leeren, wenn das Spiel die Eingabe wieder ausgeben würde
-		assertThatThrownBy(() -> TicTacToeMain.main(NO_ARGS))
-				.isInstanceOf(NumberFormatException.class);
-		assertThat(out.capturedString()).doesNotContain("\033[2J");
+		TicTacToeMain.main(NO_ARGS);
+
+		assertThat(out.capturedString()).doesNotContain("\033[2J").endsWith("...and the winner is: CROSS" + System.lineSeparator());
 	}
 
 	// ---- Denial of Service ----

@@ -108,7 +108,9 @@ Wo die Reports liegen, steht in [`TESTKONZEPT.md`](TESTKONZEPT.md), Abschnitt 8.
 |---|---|---|---|
 | `playsTheFieldTypedOnTheKeyboard` | Eingabe „4" | `play` | Rückgabe 4 |
 | `showsTheBoardAndAsksForTheNextMove` | Eingabe „7", Board `X.. .O. ...` | `play` | Ausgabe: das Board, darunter „where to put the next CROSS? (0-8): " |
-| `crashesOnInputThatIsNotANumber` | Eingabe „vier" | `play` | `NumberFormatException` |
+| `asksAgainOnInputThatIsNotANumber` | Eingaben „vier", dann „4" | `play` | fragt nochmals, Rückgabe 4 – Regressionstest zu F2 |
+| `asksAgainOnAFieldOutsideTheBoard` | Eingaben „9", dann „8" | `play` | fragt nochmals, Rückgabe 8 – Regressionstest zu F2 |
+| `asksAgainOnAFieldThatIsTaken` | Eingaben „0", dann „1", Feld 0 ist besetzt | `play` | fragt nochmals, Rückgabe 1 – Regressionstest zu F2 |
 | `readsOneLinePerMove` | Eingaben „2" und „6", beide schon da | zwei Züge nacheinander | der erste Zug liefert 2, der zweite 6 – Regressionstest zum Scanner-Fehler, siehe unten |
 
 ### `TicTacToePlayerTest` und `GreedyPlayerTest`
@@ -149,10 +151,10 @@ Ganze Spiele über `main(...)`: Mensch (X) gegen GreedyPlayer (O), der immer das
 | `crossWinsAGame` (E2E-01) | Eingaben 3, 4, 5 | `main` | die Ausgabe endet mit dem Brett `OO. XXX ...` und „...and the winner is: CROSS" |
 | `circleWinsAGame` (E2E-02) | Eingaben 8, 7, 5 | `main` | die Ausgabe endet mit dem Brett `OOO ..X .XX` und „...and the winner is: CIRCLE" |
 | `gameEndsInADraw` (E2E-03) | Eingaben 1, 3, 4, 6, 8 | `main` | die Ausgabe endet mit „it's a draw!" |
-| `stopsOnTextInsteadOfANumber` (E2E-04) | Eingabe „vier" | `main` | `NumberFormatException` |
-| `stopsOnAFieldOutsideTheBoard` (E2E-05) | Eingabe „9" | `main` | `IllegalStateException` „cannot play to position 9" |
-| `stopsOnAFieldThatIsTaken` (E2E-06) | Eingabe 4, dann 0 – das Feld hat der GreedyPlayer schon genommen | `main` | `IllegalStateException` „cannot play to position 0" |
-| `doesNotPrintTerminalControlCharacters` (E2E-07) | Eingabe ESC[2J, das leert das Terminal | `main` | `NumberFormatException`, die Steuerzeichen erscheinen nicht in der Ausgabe |
+| `asksAgainOnTextInsteadOfANumber` (E2E-04) | Eingaben vier, 3, 4, 5 | `main` | das Spiel fragt nochmals, X gewinnt mit der mittleren Zeile |
+| `asksAgainOnAFieldOutsideTheBoard` (E2E-05) | Eingaben 9, 3, 4, 5 | `main` | das Spiel fragt nochmals, X gewinnt mit der mittleren Zeile |
+| `asksAgainOnAFieldThatIsTaken` (E2E-06) | Eingaben 4, 0, 3, 5 – Feld 0 hat der GreedyPlayer schon genommen | `main` | das Spiel fragt nochmals, X gewinnt mit der mittleren Zeile |
+| `doesNotPrintTerminalControlCharacters` (E2E-07) | Eingaben ESC[2J, 3, 4, 5 | `main` | das Spiel fragt nochmals, die Steuerzeichen erscheinen nicht in der Ausgabe, X gewinnt |
 | `stopsInsteadOfWaitingWhenTheInputEnds` (E2E-08) | nur die Eingabe 4, danach endet die Eingabe | `main` | `NoSuchElementException` beim zweiten Zug, innerhalb des Timeouts |
 
 ## Gefundener Fehler im Originalcode
