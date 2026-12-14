@@ -2,6 +2,11 @@
 
 Alle wichtigen Änderungen an TicTacTest, die neueste Version zuoberst. Wie die Versionsnummer entsteht, steht in [`RELEASE.md`](RELEASE.md).
 
+## Unreleased
+
+### Added
+- Frontend: Link „Fehler melden“ unten auf der Seite
+
 ## 1.8.0 - 2026-12-14
 
 ### Added
