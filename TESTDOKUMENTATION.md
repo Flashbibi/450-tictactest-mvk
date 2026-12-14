@@ -81,7 +81,7 @@ Wo die Reports liegen, steht in [`TESTKONZEPT.md`](TESTKONZEPT.md), Abschnitt 8.
 | Test | GIVEN | WHEN | THEN |
 |---|---|---|---|
 | `showsStonesAndTheNumbersOfFreeFields` | Board `XO. ..X O..` | `toString` | drei Zeilen, Steine als `X`/`O`, freie Felder als ihre Nummer |
-| `printsStonesBoldInColorAndFreeFieldsBlue` | Board `XO. ... ...` | `toString` | Steine stehen fett (`\033[1m`), X rot, O blau, freie Felder blau (`\033[34m`) |
+| `printsStonesBoldInColorAndFreeFieldsCyan` | Board `XO. ... ...` | `toString` | Steine stehen fett (`\033[1m`), X rot, O blau, freie Felder türkis (`\033[36m`) |
 
 ### `TicTacToeTest` – Spielschleife `play`
 

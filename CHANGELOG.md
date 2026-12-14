@@ -2,6 +2,12 @@
 
 Alle wichtigen Änderungen an TicTacTest, die neueste Version zuoberst. Wie die Versionsnummer entsteht, steht in [`RELEASE.md`](RELEASE.md).
 
+## 1.7.0 - 2026-12-14
+
+### Changed
+- Backend: Die Nummern der freien Felder stehen türkis. Blau aus 1.6.0 war mit den O des Computers zu verwechseln, darum wurde 1.6.0 bei der Abnahme abgelehnt
+- Frontend: Die Regeln nennen die Farbe der freien Felder
+
 ## 1.6.0 - 2026-12-14
 
 ### Changed
