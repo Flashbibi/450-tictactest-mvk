@@ -124,5 +124,11 @@ Ein Release gilt erst als erfolgreich, wenn die veröffentlichten Dateien getest
 | 1.3.1 | 25.11.2026 | Pipeline | ja (Pipeline) | nein, startet nicht (Test) | – |
 | 1.3.2 | 25.11.2026 | Pipeline, Linus | ja (Pipeline) | ja (Starttest) | ja, auf AWS |
 | 1.4.0 | 09.12.2026 | Pipeline, Linus | ja (Pipeline) | ja (Starttest beim Deployment nach dem Neuaufbau von staging) | ja, auf prod. Auf staging Banner und Versionen geprüft |
+| 1.5.0 | 14.12.2026 | Pipeline, Linus | ja (Pipeline) | – (nur Frontend deployt) | Release-Lauf rot ([Lauf](https://github.com/Flashbibi/450-tictactest-mvk/actions/runs/49291255667)): `unzip` brach im Schritt „Frontend deployen“ ab, weil der Checkout schon einen Ordner `frontend/` hat. Fix [92cba5c](https://github.com/Flashbibi/450-tictactest-mvk/commit/92cba5c870743f448431688c3c1899b34b787203), danach von Hand nach staging deployt ([Lauf](https://github.com/Flashbibi/450-tictactest-mvk/actions/runs/49293665973)). Auf staging abgenommen, nach prod promotet |
+| 1.6.0 | 14.12.2026 | Pipeline, Linus | ja (Pipeline) | ja (Starttest) | auf staging abgelehnt (freie Felder blau wie die O des Computers, verwechselbar), nie auf prod |
+| 1.7.0 | 14.12.2026 | Pipeline, Linus | ja (Pipeline) | ja (Starttest) | auf staging abgenommen, nach prod promotet |
+| 1.8.0 | 14.12.2026 | Pipeline | ja (Pipeline) | – (nur Frontend deployt) | Smoke-Tests auf staging rot (Test: Web-Konsole angehalten), danach grün, Abnahme offen. Ohne den Fix aus 1.7.1, kommt nicht mehr nach prod |
+| 1.7.1 | 14.12.2026 | Pipeline, Linus | ja (Pipeline) | ja (Starttest) | Hotfix, auf staging abgenommen, nach prod promotet, Rollback-Ziel |
+| 1.9.0 | 14.12.2026 | Pipeline, Linus | ja (Pipeline) | – (nur Frontend deployt) | Release-Lauf erst im zweiten Versuch grün (HTTP 429 von Maven Central). Auf staging abgenommen, nach prod promotet, danach auf prod Rollback auf 1.7.1 (Test) |
 
 1.2.0 ist ohne GitHub Actions erstellt, weil GitHub Actions für das Repository gesperrt hat (siehe `INFRASTRUKTUR.md`, Protokoll).
