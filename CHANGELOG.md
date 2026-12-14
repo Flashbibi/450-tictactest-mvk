@@ -2,6 +2,12 @@
 
 Alle wichtigen Änderungen an TicTacTest, die neueste Version zuoberst. Wie die Versionsnummer entsteht, steht in [`RELEASE.md`](RELEASE.md).
 
+## 1.7.1 - 2026-12-14
+
+### Fixed
+- Backend: Eine ungültige Eingabe (Text, ein Feld ausserhalb des Bretts oder ein besetztes Feld) beendete das ganze Spiel mit einer Exception. Jetzt fragt das Spiel nochmals (Fehler F2, Hotfix)
+- Frontend: Der Hinweis unter den Regeln beschreibt das neue Verhalten
+
 ## 1.7.0 - 2026-12-14
 
 ### Changed

@@ -179,10 +179,10 @@ In der CI läuft bei jedem Push und jedem Pull Request zuerst `./gradlew assembl
 | E2E-01 | X gewinnt | 3, 4, 5 | X gewinnt mit der mittleren Zeile: „...and the winner is: CROSS" | bis 1.0.1 Absturz beim zweiten Zug (Fehler F1), seit 1.0.2 wie erwartet |
 | E2E-02 | O gewinnt | 8, 7, 5 | der GreedyPlayer gewinnt mit der oberen Zeile: „...and the winner is: CIRCLE" | wie E2E-01 |
 | E2E-03 | Unentschieden | 1, 3, 4, 6, 8 | volles Brett ohne Sieger: „it's a draw!" | wie E2E-01 |
-| E2E-04 | Text statt Zahl | vier | das Spiel fragt erneut | Abbruch mit `NumberFormatException` (Fehler F2) |
-| E2E-05 | Feld ausserhalb des Bretts | 9 | das Spiel fragt erneut | Abbruch mit `IllegalStateException` „cannot play to position 9" (F2) |
-| E2E-06 | besetztes Feld | 4, dann 0 | das Spiel fragt erneut | Abbruch mit `IllegalStateException` „cannot play to position 0" (F2); bis 1.0.1 schon vorher Absturz wegen F1 |
-| E2E-07 | Terminal-Steuerzeichen (böswillig) | ESC[2J, leert das Terminal | wird abgelehnt und nicht ausgegeben | Abbruch mit `NumberFormatException` (F2), die Steuerzeichen erscheinen nicht in der Ausgabe |
+| E2E-04 | Text statt Zahl | vier | das Spiel fragt erneut | bis 1.7.0 Abbruch mit `NumberFormatException` (Fehler F2). Seit 1.7.1 wie erwartet |
+| E2E-05 | Feld ausserhalb des Bretts | 9 | das Spiel fragt erneut | bis 1.7.0 Abbruch mit `IllegalStateException` „cannot play to position 9" (F2). Seit 1.7.1 wie erwartet |
+| E2E-06 | besetztes Feld | 4, dann 0 | das Spiel fragt erneut | bis 1.7.0 Abbruch mit `IllegalStateException` „cannot play to position 0" (F2); bis 1.0.1 schon vorher Absturz wegen F1. Seit 1.7.1 wie erwartet |
+| E2E-07 | Terminal-Steuerzeichen (böswillig) | ESC[2J, leert das Terminal | wird abgelehnt und nicht ausgegeben | bis 1.7.0 Abbruch mit `NumberFormatException` (F2), die Steuerzeichen erscheinen nicht in der Ausgabe. Seit 1.7.1 wie erwartet |
 | E2E-08 | Eingabe endet mitten im Spiel (Denial of Service) | 4, danach nichts mehr | das Spiel wartet nicht ewig | sofortiger Abbruch mit `NoSuchElementException` |
 
 Die Tests prüfen das tatsächliche Verhalten. So bleibt der Build grün, und jede Änderung daran fällt sofort auf.
@@ -192,7 +192,7 @@ Die Tests prüfen das tatsächliche Verhalten. So bleibt der Build grün, und je
 | Nr. | Fehler | Status |
 |---|---|---|
 | F1 | `HumanPlayer` erstellte bei jedem Zug einen neuen `Scanner`. Ein Scanner liest mehr als eine Zeile auf einmal in seinen Puffer. Kamen alle Eingaben gleichzeitig an (Pioneer, Pipe), ging ab dem zweiten Zug die Eingabe verloren. An der Tastatur fiel das nicht auf | **test-first behoben** in 1.0.2: Zuerst kamen E2E-01 bis E2E-08 und `HumanPlayerTest.readsOneLinePerMove` dazu, fünf davon waren rot. Danach liest `HumanPlayer` alle Züge mit einem einzigen Scanner, und alle Tests wurden grün |
-| F2 | Ein ungültiger Zug beendet das ganze Spiel mit einer Exception, statt erneut zu fragen | dokumentiert, nicht behoben – dafür müsste der Originalcode umgebaut werden |
+| F2 | Ein ungültiger Zug beendet das ganze Spiel mit einer Exception, statt erneut zu fragen | behoben in 1.7.1 (Hotfix): `HumanPlayer` fragt nach einer ungültigen Eingabe nochmals. Regressionstests: `HumanPlayerTest` (`asksAgain…`) und E2E-04 bis E2E-07, sie schlugen vor dem Fix fehl |
 
 ## 10. Akzeptanzkriterien
 
@@ -205,9 +205,7 @@ Ein Stand gilt als abgenommen, wenn:
 
 ## 11. Offene Punkte
 
-| Thema | Warum offen |
-|---|---|
-| Ungültige Eingaben beenden das Spiel (Fehler F2, Abschnitt 9) | erneut nachzufragen hiesse, den Originalcode umzubauen. Der Originalcode soll aber nicht wesentlich verändert werden |
+Keine. Fehler F2 ist mit dem Hotfix 1.7.1 behoben.
 
 ## 12. Gates für die Promotion nach prod
 
