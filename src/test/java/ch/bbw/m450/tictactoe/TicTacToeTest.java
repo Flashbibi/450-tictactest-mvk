@@ -90,10 +90,10 @@ class TicTacToeTest implements WithAssertions {
 	}
 
 	@Test
-	void printsStonesBoldInColorAndFreeFieldsGray() {
+	void printsStonesBoldInColorAndFreeFieldsBlue() {
 		var text = TicTacToeMain.toString(boardOf("XO. ... ..."));
 
-		assertThat(text).startsWith("\033[1m\033[31mX\033[0m  \033[1m\033[34mO\033[0m  \033[90m2\033[0m  \n");
+		assertThat(text).startsWith("\033[1m\033[31mX\033[0m  \033[1m\033[34mO\033[0m  \033[34m2\033[0m  \n");
 	}
 
 	// ---- play ----

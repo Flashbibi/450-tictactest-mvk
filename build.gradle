@@ -6,7 +6,7 @@ plugins {
 }
 
 // Version der Anwendung (MAJOR.MINOR.PATCH), siehe RELEASE.md. Der Release-Tag ist "v" + diese Version
-version = '1.5.0'
+version = '1.6.0'
 
 repositories {
 	mavenCentral()
