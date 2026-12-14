@@ -242,11 +242,13 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
         run: |
-          unzip -q "release/tictactest-frontend-$VERSION.zip" -d frontend
+          # Ausserhalb des Repositorys entpacken: Der Checkout hat schon einen Ordner frontend/. unzip würde dort
+          # nachfragen, und Dateien aus dem Checkout kämen mit in den Bucket, bei einem Rollback also ein neuerer Stand
+          unzip -q "release/tictactest-frontend-$VERSION.zip" -d "$RUNNER_TEMP/frontend"
           # 1. Alle Dateien hochladen, ausser config.js: Die richtige schreibt OpenTofu pro Umgebung
-          aws s3 cp --only-show-errors --recursive frontend/ "s3://$FRONTEND_BUCKET/" --exclude config.js --cache-control no-cache
+          aws s3 cp --only-show-errors --recursive "$RUNNER_TEMP/frontend/" "s3://$FRONTEND_BUCKET/" --exclude config.js --cache-control no-cache
           # 2. Dateien löschen, die es in dieser Version nicht mehr gibt. --exclude schützt config.js auch vor dem Löschen
-          aws s3 sync --delete frontend/ "s3://$FRONTEND_BUCKET/" --exclude config.js --cache-control no-cache
+          aws s3 sync --delete "$RUNNER_TEMP/frontend/" "s3://$FRONTEND_BUCKET/" --exclude config.js --cache-control no-cache
 
       # ---- Prüfungen nach dem Deployment (Gates G3 und G4) ----
 

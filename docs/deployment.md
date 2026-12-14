@@ -219,7 +219,7 @@ Wenn sich das Backend geändert hat:
 
 Wenn sich das Frontend geändert hat:
 
-1. Das Archiv aus dem Release entpacken.
+1. Das Archiv aus dem Release in einen leeren Ordner ausserhalb des Repositorys entpacken (`$RUNNER_TEMP/frontend`). Der Job hat das Repository ausgecheckt, dort gibt es schon einen Ordner `frontend/`. Hinein entpackt, fragte `unzip` beim ersten Lauf nach und brach ab (Nachweis, Fall 1). Ausserdem kämen Dateien aus dem Checkout mit in den Bucket, bei einem Rollback also ein neuerer Stand.
 2. `aws s3 cp --recursive … --exclude config.js` lädt alle Dateien hoch. Danach löscht `aws s3 sync --delete … --exclude config.js` alle Dateien, die es in dieser Version nicht mehr gibt. `sync` allein reicht nicht, weil es nur Grösse und Datum vergleicht: `version.txt` ist bei 1.3.0 und 1.2.0 gleich gross, und bei einem Rollback hätte die ältere Datei auch das ältere Datum.
 3. Die Smoke-Tests prüfen, dass `FRONTEND_URL/version.txt` die neue Version liefert. Die Umgebungsprüfungen prüfen, dass `config.js` noch auf `WEB_CONSOLE_URL` zeigt und die Umgebung nennt.
 
